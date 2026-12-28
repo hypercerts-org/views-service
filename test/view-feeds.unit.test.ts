@@ -176,7 +176,7 @@ describe('certified-network feed config', () => {
       null,
       null,
       2000,
-      FEED_COLLECTIONS,
+      ['app.certified.badge.award'],
     ])
     const sql = database.calls[0]?.text ?? ''
     expect(sql).toContain("THEN 'project-with-cert'")
