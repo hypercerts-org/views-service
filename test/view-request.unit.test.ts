@@ -506,7 +506,7 @@ describe('view request params validation', () => {
       expect(error.message).toContain(CERTIFIED_NETWORK_FEED_ID)
       expect(error.message).toContain(CERTIFIED_NETWORK_PARAMS_TYPE)
       expect(error.message).toContain(
-        'accepted fields (kinds, trustedEvaluators, organizationQuality)',
+        'accepted fields (kinds, trustedEvaluators, organizationQuality, includeEngagement)',
       )
     }
   })
@@ -526,7 +526,7 @@ describe('view request params validation', () => {
     expect(error.message).toContain(CERTIFIED_NETWORK_FEED_ID)
     expect(error.message).toContain(CERTIFIED_NETWORK_PARAMS_TYPE)
     expect(error.message).toContain(
-      'accepted fields (kinds, trustedEvaluators, organizationQuality)',
+      'accepted fields (kinds, trustedEvaluators, organizationQuality, includeEngagement)',
     )
   })
 

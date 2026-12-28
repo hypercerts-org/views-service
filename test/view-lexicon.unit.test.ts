@@ -718,7 +718,7 @@ describe('shared view Lexicon contract', () => {
         'schema',
         'properties',
       ),
-    ).toEqual(sorted(['feed', 'actors', 'records', 'cursor']))
+    ).toEqual(sorted(['feed', 'actors', 'records', 'engagement', 'cursor']))
     expect(
       valueAt(feedMain, 'output', 'schema', 'properties', 'feed', 'items'),
     ).toMatchObject({

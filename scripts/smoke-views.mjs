@@ -724,7 +724,12 @@ const assertDescribeViews = async (baseUrl, describeSchema) => {
   )
   assert(
     JSON.stringify(certifiedInfo.params.map((param) => param.name)) ===
-      JSON.stringify(['kinds', 'trustedEvaluators', 'organizationQuality']),
+      JSON.stringify([
+        'kinds',
+        'trustedEvaluators',
+        'organizationQuality',
+        'includeEngagement',
+      ]),
     'certified-network params must match the expected declarations',
   )
   assert(
@@ -1015,6 +1020,11 @@ const assertHydratedFeedPage2 = async (
 }
 
 const assertCertifiedHydratedPage3 = (body, seeded) => {
+  const counts = body.engagement?.find((row) => row.uri === seeded.update)
+  assert(
+    counts?.likeCount === 2 && counts.viewerDid === viewer,
+    'certified update must include counts for the resolved viewer alongside the display record',
+  )
   assert(
     body.feed.length === 1 &&
       body.feed[0].kind === 'update' &&
@@ -1734,7 +1744,10 @@ const main = async () => {
 
     await assertDescribeViews(server.baseUrl, describeSchema)
 
-    const certifiedParams = { $type: certifiedParamsType }
+    const certifiedParams = {
+      $type: certifiedParamsType,
+      includeEngagement: true,
+    }
     const skeletonRequest = {
       feedId: 'certified-network',
       viewerDid: viewer,

@@ -1,9 +1,8 @@
 import type { QueryResultRow } from 'pg'
 
-import {
-  toViewRecordContext,
-  type ViewRecordContext,
-} from '../../src/views/record-reader.js'
+import { toViewRecordContext, type ViewRecordContext } from './record-reader.js'
+import { validAtUri, validDid } from './refs.js'
+import type { RecordEngagement } from '../lexicons/org/hypercerts/view/getFeed.js'
 
 /**
  * Current engagement counts for one record URI.
@@ -19,6 +18,7 @@ export interface ViewEngagementCounts {
 
 /** One combined record-and-engagement hydration batch for requested URIs. */
 export interface ViewEngagementHydration {
+  readonly engagement?: readonly RecordEngagement[]
   readonly records: ReadonlyMap<string, ViewRecordContext>
   readonly custom: ReadonlyMap<string, ViewEngagementCounts>
 }
@@ -45,7 +45,7 @@ export interface ViewEngagementQueryExecutor {
 }
 
 /**
- * Reads current record rows and following-activity engagement counts for
+ * Reads current record rows, counts and optional viewer reactions for
  * requested URIs in one statement. Counts start from HappyView's
  * (target_uri, collection) index and re-check each defining record field,
  * because `happyview_record_refs` contains every `at://` string anywhere in a
@@ -80,6 +80,14 @@ export const ENGAGEMENT_QUERY = `
   ref_counts AS (
     SELECT
       referenced_sources.uri,
+      array_agg(source_uri) FILTER (
+        WHERE source_did = $2::text AND source_collection = 'app.certified.feed.like'
+          AND record_json->'subject'->>'uri' = uri
+      ) AS viewer_likes,
+      array_agg(source_uri) FILTER (
+        WHERE source_did = $2::text AND source_collection = 'app.certified.feed.repost'
+          AND record_json->'subject'->>'uri' = uri
+      ) AS viewer_reposts,
       COUNT(DISTINCT referenced_sources.source_did) FILTER (
         WHERE referenced_sources.source_collection =
             'app.certified.feed.like'
@@ -118,6 +126,8 @@ export const ENGAGEMENT_QUERY = `
     record.cid,
     record.collection,
     record.record,
+    ref_counts.viewer_likes,
+    ref_counts.viewer_reposts,
     COALESCE(ref_counts.like_count, 0) AS like_count,
     COALESCE(ref_counts.repost_count, 0) AS repost_count,
     COALESCE(ref_counts.reply_count, 0) AS reply_count
@@ -137,17 +147,36 @@ const parseCount = (value: unknown): number | undefined => {
   return undefined
 }
 
+// Duplicate reactions require the API's canonical choice for undo. Leave
+// ambiguous rows to that reader instead of handing out an arbitrary URI.
+function reactionUri(values: unknown, did: string, kind: 'like' | 'repost') {
+  if (values === null) return null
+  if (!Array.isArray(values) || values.length !== 1) return undefined
+  const uri = validAtUri(values[0])
+  return uri?.startsWith(`at://${did}/app.certified.feed.${kind}/`) === true
+    ? uri
+    : undefined
+}
+
 /** Reads record contexts and engagement counts for requested URIs in one batch query. */
 export class PostgresViewEngagementReader implements ViewEngagementReader {
   constructor(private readonly database: ViewEngagementQueryExecutor) {}
 
-  async getByUris(uris: readonly string[]): Promise<ViewEngagementHydration> {
+  async getByUris(
+    uris: readonly string[],
+    viewer?: string,
+  ): Promise<ViewEngagementHydration> {
     const uniqueUris = [...new Set(uris)]
     if (uniqueUris.length === 0) {
       return { records: new Map(), custom: new Map() }
     }
 
-    const result = await this.database.query(ENGAGEMENT_QUERY, [uniqueUris])
+    const viewerDid = validDid(viewer)
+    const result = await this.database.query(ENGAGEMENT_QUERY, [
+      uniqueUris,
+      viewerDid ?? null,
+    ])
+    const engagement: RecordEngagement[] = []
     const requested = new Set(uniqueUris)
     const seenUris = new Set<string>()
     const records = new Map<string, ViewRecordContext>()
@@ -175,12 +204,44 @@ export class PostgresViewEngagementReader implements ViewEngagementReader {
       const likeCount = parseCount(row.like_count)
       const repostCount = parseCount(row.repost_count)
       const replyCount = parseCount(row.reply_count)
+      if (viewerDid !== undefined) {
+        const viewerLike = reactionUri(row.viewer_likes, viewerDid, 'like')
+        const viewerRepost = reactionUri(
+          row.viewer_reposts,
+          viewerDid,
+          'repost',
+        )
+        const target = validAtUri(uri)
+        if (
+          target !== undefined &&
+          likeCount !== undefined &&
+          repostCount !== undefined &&
+          replyCount !== undefined &&
+          viewerLike !== undefined &&
+          viewerRepost !== undefined
+        ) {
+          engagement.push({
+            uri: target,
+            viewerDid,
+            likeCount,
+            repostCount,
+            replyCount,
+            viewerLike,
+            viewerRepost,
+          })
+        }
+        continue
+      }
       custom.set(uri, {
         ...(likeCount === undefined ? {} : { likeCount }),
         ...(repostCount === undefined ? {} : { repostCount }),
         ...(replyCount === undefined ? {} : { replyCount }),
       })
     }
-    return { records, custom }
+    return {
+      records,
+      custom,
+      ...(viewerDid !== undefined ? { engagement } : {}),
+    }
   }
 }

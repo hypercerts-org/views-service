@@ -108,6 +108,11 @@ describe('ViewFeedRegistry', () => {
               description:
                 'Organization quality policy with allowed labels and includeUnrated applied before pagination. Applies only to known organizations.',
             },
+            {
+              name: 'includeEngagement',
+              description:
+                'Include counts and viewer reaction URIs alongside display records in getFeed. Defaults to false.',
+            },
           ],
           paramsType: 'org.hypercerts.view.certifiedNetwork#networkParams',
           recordTypes: [

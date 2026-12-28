@@ -119,6 +119,7 @@ describe('certified-network feed config', () => {
       'kinds',
       'trustedEvaluators',
       'organizationQuality',
+      'includeEngagement',
     ])
     expect(feed.defaultLimit).toBe(20)
     expect(feed.maxLimit).toBe(50)

@@ -648,6 +648,81 @@ describe('view procedures against Postgres', () => {
     })
   })
 
+  it('keeps Certified display records alongside viewer-scoped engagement and omits ambiguous undo links', async () => {
+    const { viewer, seeded } = await seedCertifiedFeedData()
+    const target = seeded.update
+    const react = async (actor: string, collection: string) => {
+      const uri = await seed(actor, collection, {
+        subject: { uri: target, cid },
+      })
+      await seedRef(uri, target, collection)
+      return uri
+    }
+    const like = await react(viewer, 'app.certified.feed.like')
+    const repost = await react(viewer, 'app.certified.feed.repost')
+    await react(did(), 'app.certified.feed.like')
+    const comment = await seed(did(), 'org.hypercerts.context.attachment', {
+      contentType: 'comment',
+      subjects: [{ uri: target, cid }],
+    })
+    await seedRef(comment, target, 'org.hypercerts.context.attachment')
+    await seedRef(like, seeded.activity, 'app.certified.feed.like')
+    const request = resolveRequest(
+      certifiedRequest(viewer, {
+        params: {
+          $type: CERTIFIED_NETWORK_PARAMS_TYPE,
+          includeEngagement: true,
+        },
+      }),
+    )
+    const page = await hydratedService.getFeed(request)
+    const legacy = await hydratedService.getFeed(
+      resolveRequest(certifiedRequest(viewer)),
+    )
+    expect(legacy).not.toHaveProperty('engagement')
+    expect(page).toEqual({ ...legacy, engagement: page.engagement })
+    const disabled = await hydratedService.getFeed(
+      resolveRequest(
+        certifiedRequest(viewer, {
+          params: {
+            $type: CERTIFIED_NETWORK_PARAMS_TYPE,
+            includeEngagement: false,
+          },
+        }),
+      ),
+    )
+    expect(disabled).toEqual(legacy)
+    expect(feedOutput.schema.parse(page)).toEqual(page)
+    expect(page.records.find((r) => r.uri === target)?.$type).toBe(
+      'org.hypercerts.view.defs#updateRecordView',
+    )
+    expect(page.engagement).toContainEqual({
+      uri: target,
+      viewerDid: viewer,
+      likeCount: 2,
+      repostCount: 1,
+      replyCount: 1,
+      viewerLike: like,
+      viewerRepost: repost,
+    })
+    expect(page.engagement).toContainEqual({
+      uri: seeded.activity,
+      viewerDid: viewer,
+      likeCount: 0,
+      repostCount: 0,
+      replyCount: 0,
+      viewerLike: null,
+      viewerRepost: null,
+    })
+    expect(await skeletonService.getFeedSkeleton(request)).not.toHaveProperty(
+      'engagement',
+    )
+    await react(viewer, 'app.certified.feed.like')
+    const ambiguous = await hydratedService.getFeed(request)
+    expect(ambiguous.engagement?.map((r) => r.uri)).not.toContain(target)
+    expect(ambiguous.records).toEqual(page.records)
+  })
+
   it('emits engagementView counts from happyview_record_refs with exact like, repost, and reply semantics', async () => {
     const viewer = did()
     const author = did()

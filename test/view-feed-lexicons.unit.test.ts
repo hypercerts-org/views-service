@@ -105,7 +105,12 @@ describe('certified-network feed Lexicon', () => {
     )
 
     expect(propertyNames(networkParamsDef, 'properties')).toEqual(
-      sorted(['kinds', 'trustedEvaluators', 'organizationQuality']),
+      sorted([
+        'kinds',
+        'trustedEvaluators',
+        'organizationQuality',
+        'includeEngagement',
+      ]),
     )
     expect(networkParamsDef.required ?? []).not.toContain('viewerDid')
     expect(objectAt(networkParamsDef, 'properties')).not.toHaveProperty(
