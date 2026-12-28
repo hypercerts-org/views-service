@@ -6,6 +6,7 @@ import type {
   RecordRef,
 } from '../lexicons/org/hypercerts/view/defs.js'
 import type { ViewRecordContext } from './record-reader.js'
+import type { RecordVisibility } from './record-visibility.js'
 import type { RecordEngagement } from '../lexicons/org/hypercerts/view/getFeed.js'
 
 /** The wire kind is open. Each registered feed declares and validates its own finite set. */
@@ -180,6 +181,7 @@ export interface ViewFeedMetadata {
   readonly defaultLimit: number
   readonly maxLimit: number
   readonly grouping?: ViewGroupingConfig
+  readonly recordVisibility?: RecordVisibility
   readonly recordViews: ViewRecordViewsConfig
   readonly customRecordViews?: readonly ViewCustomRecordViewDefinition[]
   readonly hydrateRecords?: (

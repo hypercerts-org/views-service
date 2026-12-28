@@ -10,6 +10,7 @@ import {
   type FeedCursor,
 } from '../feed/cursor.js'
 import { groupViewFeedRows, resolveViewGroupingLimits } from './grouping.js'
+import { queryRecords } from './record-visibility.js'
 import type {
   NormalizedViewParams,
   ViewCursorPosition,
@@ -96,6 +97,9 @@ export const defineSqlViewFeed = <
       ? {}
       : { grouping: definition.grouping }),
     recordViews: definition.recordViews,
+    ...(definition.recordVisibility === undefined
+      ? {}
+      : { recordVisibility: definition.recordVisibility }),
     ...(definition.customRecordViews === undefined
       ? {}
       : { customRecordViews: definition.customRecordViews }),
@@ -117,7 +121,12 @@ export const defineSqlViewFeed = <
       const startedAt = performance.now()
       let result: { readonly rows: readonly Row[] }
       try {
-        result = await runtime.database.query(definition.sql, values)
+        result = await queryRecords(
+          runtime.database,
+          definition.sql,
+          values,
+          definition.recordVisibility,
+        )
       } finally {
         runtime.metrics?.observeDatabase(
           'view',

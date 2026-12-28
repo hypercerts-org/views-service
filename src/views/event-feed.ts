@@ -185,6 +185,7 @@ export const eventFeed = (
   const { scope, schema, query, ...metadata } = config
   const info = {
     ...metadata,
+    recordVisibility: 'exclude-invalid' as const,
     acceptedParams: [
       { name: scope.name, description: scope.description },
       {
@@ -244,6 +245,7 @@ export const eventFeed = (
         ? new PostgresViewEngagementReader(runtime.database).getByUris(
             uris,
             viewerDid,
+            info.recordVisibility,
           )
         : undefined,
     mapRow(row) {

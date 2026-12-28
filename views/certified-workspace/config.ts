@@ -176,6 +176,7 @@ export const createViewFeed = (
     description:
       'Public actions authored by one or more accounts, newest first.',
     requiresViewer: false,
+    recordVisibility: 'exclude-invalid',
     defaultLimit: 25,
     maxLimit: 50,
     recordViews: {

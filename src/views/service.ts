@@ -167,7 +167,7 @@ export class ViewHydratedFeedService implements ViewFeedReader {
     const actorContexts =
       actorDids.length === 0
         ? new Map<string, ViewActorContext>()
-        : await this.actors.getByDids(actorDids)
+        : await this.actors.getByDids(actorDids, resolved.feed.recordVisibility)
     const recordBatch =
       recordRequests.uris.length === 0
         ? { records: new Map<string, ViewRecordContext>() }
@@ -211,6 +211,8 @@ export class ViewHydratedFeedService implements ViewFeedReader {
         readonly ViewCustomRecordViewDefinition[] | undefined
     }
   > {
+    const readGeneric = () =>
+      this.records.getByUris(uris, resolved.feed.recordVisibility)
     if (resolved.feed.hydrateRecords !== undefined) {
       try {
         const hydration = await resolved.feed.hydrateRecords(
@@ -231,7 +233,7 @@ export class ViewHydratedFeedService implements ViewFeedReader {
           'view feed custom record hydration failed; falling back to generic record read',
         )
         return {
-          records: await this.records.getByUris(uris),
+          records: await readGeneric(),
           customRecordViews: resolved.feed.customRecordViews?.filter(
             (view) => view.independentOfHydration === true,
           ),
@@ -239,7 +241,7 @@ export class ViewHydratedFeedService implements ViewFeedReader {
       }
     }
     return {
-      records: await this.records.getByUris(uris),
+      records: await readGeneric(),
       ...(resolved.feed.customRecordViews === undefined
         ? {}
         : { customRecordViews: resolved.feed.customRecordViews }),

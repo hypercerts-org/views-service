@@ -41,7 +41,7 @@ The adapter expects HappyView's prefixed table names. Migration `20260318000000_
 
 ## Read-only access
 
-Use a dedicated role with `SELECT` only on the three runtime tables. `default_transaction_read_only=on` is defense in depth, not a replacement for grants.
+Use a dedicated role with `SELECT` only on the three HappyView tables and the optional validator columns below. `default_transaction_read_only=on` is defense in depth, not a replacement for grants.
 
 ```sql
 CREATE ROLE hypercerts_feed_reader LOGIN PASSWORD '<managed-secret>';
@@ -53,6 +53,22 @@ ALTER ROLE hypercerts_feed_reader SET default_transaction_read_only = on;
 ```
 
 Before configuring `DATABASE_URL`, verify using that login that it can connect, select all three tables, and reports a read-only session. Keep the database private to the service network.
+
+### Optional record validator
+
+When `hc_validation.invalid_records` exists, the reader also needs:
+
+```sql
+GRANT USAGE ON SCHEMA hc_validation TO hypercerts_feed_reader;
+GRANT SELECT (uri, cid, collection) ON TABLE hc_validation.invalid_records
+  TO hypercerts_feed_reader;
+```
+
+`certified-profile`, `certified-timeline` and `certified-workspace` treat a HappyView row as missing when its URI, CID and collection all match a validator entry. An older verdict leaves a newer version visible. This applies before grouping and paging, to secondary lookups, and to actor, record and engagement hydration, including fallback reads. A visible record may still name a missing target. `certified-network` and `following-activity` keep their existing queries.
+
+`src/views/record-visibility.ts` checks the PostgreSQL catalog once on first use per database pool. Only confirmed absence skips filtering. Lookup errors propagate and the next request retries discovery. If the table exists, missing privileges or a broken schema fail the filtered read. Restart replicas after installing or removing the validator table. Changes to validator rows take effect on subsequent reads without a restart.
+
+Keep `happyview_records` unqualified in participating queries: the service inserts a non-recursive `NOT MATERIALIZED` CTE of that name before the existing CTEs. PostgreSQL can inline it and use the original lookup predicates. Schema-qualified reads would bypass it.
 
 ## Source records and identity
 

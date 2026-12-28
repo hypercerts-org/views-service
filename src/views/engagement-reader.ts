@@ -1,6 +1,7 @@
 import type { QueryResultRow } from 'pg'
 
 import { toViewRecordContext, type ViewRecordContext } from './record-reader.js'
+import { queryRecords, type RecordVisibility } from './record-visibility.js'
 import { validAtUri, validDid } from './refs.js'
 import type { RecordEngagement } from '../lexicons/org/hypercerts/view/getFeed.js'
 
@@ -165,6 +166,7 @@ export class PostgresViewEngagementReader implements ViewEngagementReader {
   async getByUris(
     uris: readonly string[],
     viewer?: string,
+    visibility?: RecordVisibility,
   ): Promise<ViewEngagementHydration> {
     const uniqueUris = [...new Set(uris)]
     if (uniqueUris.length === 0) {
@@ -172,10 +174,12 @@ export class PostgresViewEngagementReader implements ViewEngagementReader {
     }
 
     const viewerDid = validDid(viewer)
-    const result = await this.database.query(ENGAGEMENT_QUERY, [
-      uniqueUris,
-      viewerDid ?? null,
-    ])
+    const result = await queryRecords(
+      this.database,
+      ENGAGEMENT_QUERY,
+      [uniqueUris, viewerDid ?? null],
+      visibility,
+    )
     const engagement: RecordEngagement[] = []
     const requested = new Set(uniqueUris)
     const seenUris = new Set<string>()

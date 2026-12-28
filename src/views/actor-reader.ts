@@ -1,6 +1,7 @@
 import type { QueryResultRow } from 'pg'
 
 import { parseJsonRecord } from './json-record.js'
+import { queryRecords, type RecordVisibility } from './record-visibility.js'
 
 const ACTOR_QUERY = `
   WITH requested(did) AS (
@@ -49,6 +50,7 @@ export interface ViewActorQueryExecutor {
 export interface ViewActorReader {
   getByDids(
     dids: readonly string[],
+    visibility?: RecordVisibility,
   ): Promise<ReadonlyMap<string, ViewActorContext>>
 }
 
@@ -58,6 +60,7 @@ export class PostgresViewActorReader implements ViewActorReader {
 
   async getByDids(
     dids: readonly string[],
+    visibility?: RecordVisibility,
   ): Promise<ReadonlyMap<string, ViewActorContext>> {
     const uniqueDids = [...new Set(dids)]
     const contexts = new Map<string, ViewActorContext>(
@@ -65,7 +68,12 @@ export class PostgresViewActorReader implements ViewActorReader {
     )
     if (uniqueDids.length === 0) return contexts
 
-    const result = await this.database.query(ACTOR_QUERY, [uniqueDids])
+    const result = await queryRecords(
+      this.database,
+      ACTOR_QUERY,
+      [uniqueDids],
+      visibility,
+    )
     const seenDids = new Set<string>()
     for (const row of result.rows) {
       if (!contexts.has(row.requested_did)) {
