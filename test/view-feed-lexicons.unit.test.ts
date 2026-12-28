@@ -60,7 +60,13 @@ const cid = 'bafyreia3tbsfxe3cc75xrxyyn6qc42oupi73fxiox76prlyi5bpx7hr72u'
 
 describe('per-feed Lexicon layout', () => {
   it('ships config, query, and lexicon in every required feed folder', () => {
-    for (const folder of ['certified-network', 'following-activity']) {
+    for (const folder of [
+      'certified-network',
+      'certified-profile',
+      'certified-timeline',
+      'certified-workspace',
+      'following-activity',
+    ]) {
       for (const file of ['config.ts', 'query.sql', 'lexicon.json']) {
         expect(
           existsSync(new URL(`../views/${folder}/${file}`, import.meta.url)),

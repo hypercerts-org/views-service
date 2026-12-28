@@ -3,6 +3,56 @@
   "id": "org.hypercerts.view.defs",
   "description": "Shared wire definitions for Hypercerts view procedures.",
   "defs": {
+    "eventRecordView": {
+      "type": "object",
+      "description": "Display fields shared by Certified profile and subject timelines. Structured description, media, subjects and payment parties retain their protocol shapes.",
+      "required": ["uri"],
+      "properties": {
+        "uri": { "type": "string", "format": "at-uri" },
+        "cid": { "type": "string", "format": "cid" },
+        "title": { "type": "string" },
+        "shortDescription": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "capturedAt": { "type": "string" },
+        "description": { "type": "unknown" },
+        "contentType": { "type": "string" },
+        "content": { "type": "array", "items": { "type": "unknown" } },
+        "subjects": {
+          "type": "array",
+          "items": { "type": "string", "format": "at-uri" }
+        },
+        "image": { "type": "unknown" },
+        "avatar": { "type": "unknown" },
+        "banner": { "type": "unknown" },
+        "activityUris": {
+          "type": "array",
+          "items": { "type": "string", "format": "at-uri" }
+        },
+        "workScope": { "type": "unknown" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "summary": { "type": "string" },
+        "score": { "type": "unknown" },
+        "metric": { "type": "string" },
+        "value": { "type": "string" },
+        "unit": { "type": "string" },
+        "methodType": { "type": "string" },
+        "comment": { "type": "string" },
+        "sourceUrl": { "type": "string" },
+        "methodURI": { "type": "string" },
+        "evidenceURI": { "type": "array", "items": { "type": "string" } },
+        "badgeType": { "type": "string" },
+        "note": { "type": "string" },
+        "url": { "type": "string" },
+        "validUntil": { "type": "string" },
+        "icon": { "type": "unknown" },
+        "amount": { "type": "string" },
+        "currency": { "type": "string" },
+        "from": { "type": "unknown" },
+        "to": { "type": "unknown" },
+        "paymentNetwork": { "type": "string" }
+      }
+    },
     "accountRef": {
       "type": "object",
       "required": ["did"],
@@ -375,6 +425,29 @@
         }
       }
     },
+    "currencyTotal": {
+      "type": "object",
+      "required": ["currency", "amount"],
+      "properties": {
+        "currency": { "type": "string" },
+        "amount": { "type": "string" }
+      }
+    },
+    "daySummary": {
+      "type": "object",
+      "required": ["uri"],
+      "description": "Daily group key (newest member URI), optional context and exact funding statistics before capping display references.",
+      "properties": {
+        "uri": { "type": "string", "format": "at-uri" },
+        "context": { "type": "ref", "ref": "#recordRef" },
+        "donors": { "type": "integer", "minimum": 0 },
+        "targetCount": { "type": "integer", "minimum": 0 },
+        "totals": {
+          "type": "array",
+          "items": { "type": "ref", "ref": "#currencyTotal" }
+        }
+      }
+    },
     "groupView": {
       "type": "object",
       "required": ["kind", "count", "actors", "sortAt"],
@@ -402,6 +475,7 @@
           "minimum": 1,
           "description": "The exact number of items the group collapses, even when actors or subjects is capped."
         },
+        "summary": { "type": "ref", "ref": "#daySummary" },
         "anchor": {
           "type": "string",
           "maxLength": 16,

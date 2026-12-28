@@ -134,7 +134,9 @@ export const defineSqlViewFeed = <
       if (grouping === undefined || grouping.rules.length === 0) {
         const hasNext = mapped.length > request.limit
         const selected = hasNext ? mapped.slice(0, request.limit) : mapped
-        const rows = selected.map((row) => ({ type: 'item' as const, row }))
+        const rows = selected.map(
+          (row) => row.group ?? { type: 'item' as const, row },
+        )
         runtime.metrics?.observeResult(selected.map((row) => row.kind))
         const last = selected.at(-1)
         return {

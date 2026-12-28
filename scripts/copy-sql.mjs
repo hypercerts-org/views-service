@@ -15,6 +15,7 @@ const copySql = async (sourcePath, destinationPath) => {
 }
 
 const { feedFolders } = await discoverViewLexicons(repositoryRoot)
+await copySql('src/views/event-page.sql', 'dist/src/views/event-page.sql')
 for (const folder of feedFolders) {
   await copySql(
     folder.queryPath,

@@ -284,7 +284,7 @@ describe('view HTTP routes', () => {
     expect(response.status).toBe(200)
     expect(response.headers.get('access-control-allow-origin')).toBe('*')
     expect(body).toEqual(registry.describeViews())
-    expect(isJsonObject(body) ? body.views : undefined).toHaveLength(2)
+    expect(isJsonObject(body) ? body.views : undefined).toHaveLength(5)
     expect(queryCalls).toBe(0)
   })
 

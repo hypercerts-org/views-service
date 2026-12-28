@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
 import { Pool } from 'pg'
+import { createViewFeed as profile } from '../views/certified-profile/config.js'
+import { createViewFeed as timeline } from '../views/certified-timeline/config.js'
+import { createViewFeed as createWorkspace } from '../views/certified-workspace/config.js'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type {
@@ -146,6 +149,9 @@ beforeAll(async () => {
     record text NOT NULL,
     indexed_at text
   )`)
+  await pool.query(
+    `CREATE TEMP TABLE happyview_record_refs (source_uri text, target_uri text, collection text, PRIMARY KEY(source_uri,target_uri))`,
+  )
   await pool.query(`CREATE TEMP TABLE happyview_labels (
     src text NOT NULL,
     uri text NOT NULL,
@@ -156,11 +162,341 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  await pool.query('TRUNCATE happyview_records, happyview_labels')
+  await pool.query(
+    'TRUNCATE happyview_records, happyview_labels, happyview_record_refs',
+  )
 })
 
 afterAll(async () => {
   await pool.end()
+})
+
+describe('public Certified events', () => {
+  const create = (factory: typeof timeline) =>
+    factory(
+      {
+        database: {
+          query: (sql, values) => pool.query(sql, [...(values ?? [])]),
+        },
+      },
+      { trustedQualityLabelerDids: [] },
+    )
+  const byActor = create(profile)
+  const bySubject = create(timeline)
+  const pageFor = (
+    feed: typeof byActor,
+    fields: Record<string, unknown>,
+    limit = 20,
+    cursor?: string,
+  ) =>
+    feed.loadPage({
+      params: feed.parseParams({ $type: feed.paramsType, ...fields }),
+      limit,
+      ...(cursor === undefined ? {} : { cursor }),
+    })
+  const index = async (uri: string, ...targets: string[]) => {
+    for (const target of targets)
+      await pool.query('INSERT INTO happyview_record_refs VALUES ($1,$2,$3)', [
+        uri,
+        target,
+        uri.split('/')[3],
+      ])
+  }
+  it('includes authored updates, scopes by actual subjects beyond 100, and pages tied items exactly once', async () => {
+    const author = did()
+    const activity = await seed(author, 'org.hypercerts.claim.activity', {
+      title: 'Survey',
+    })
+    const items = Array.from({ length: 105 }, (_, i) => ({
+      itemIdentifier: { uri: activity + String(i), cid },
+    }))
+    const project = await seed(author, 'org.hypercerts.collection', {
+      type: 'project',
+      items: [...items, { itemIdentifier: { uri: activity, cid } }],
+    })
+    const update = await seed(author, 'org.hypercerts.context.attachment', {
+      contentType: 'update',
+      subjects: [
+        { uri: activity, cid },
+        { uri: project, cid },
+      ],
+    })
+    await index(update, activity, project)
+    const other = await seed(author, 'org.hypercerts.context.attachment', {
+      contentType: 'comment',
+      subjects: [{ uri: activity, cid }],
+    })
+    await index(other, activity)
+    const unrelated = await seed(did(), 'org.hypercerts.context.evaluation', {
+      subject: { uri: activity + 'other' },
+      link: activity,
+    })
+    await index(unrelated, activity)
+    const evidence = await seed(did(), 'org.hypercerts.context.measurement', {
+      subjects: [{ uri: activity }],
+      metric: 'trees',
+      value: '7',
+    })
+    await index(evidence, activity)
+    const first = await pageFor(bySubject, { subject: project }, 2)
+    expect(first.cursor).toBeTruthy()
+    const second = await pageFor(
+      bySubject,
+      { subject: project },
+      2,
+      first.cursor,
+    )
+    expect(second.cursor).toBeUndefined()
+    const rows = itemEntries([...first.rows, ...second.rows]).map(
+      (entry) => entry.row,
+    )
+    expect(rows.map((r) => r.uri)).toEqual(
+      [project, activity, evidence, update].sort().reverse(),
+    )
+    expect(rows.find((r) => r.uri === update)?.subject).toMatchObject({
+      uri: project,
+    })
+    expect(
+      (await pageFor(bySubject, { subject: activity, kinds: ['update'] })).rows,
+    ).toMatchObject([{ row: { uri: update } }])
+    expect(
+      (await pageFor(byActor, { actorDid: author, kinds: ['update'] })).rows,
+    ).toMatchObject([{ row: { uri: update } }])
+    expect(() =>
+      bySubject.parseParams({ $type: bySubject.paramsType, subject: update }),
+    ).toThrow()
+  })
+  it('counts a busy day once before paging, with uncapped donors, distinct refs and exact currency totals', async () => {
+    const owner = did(),
+      platform = did()
+    const donors = Array.from({ length: 12 }, did)
+    const fields = { actorDid: owner, trustedRecorders: [platform] }
+    const older = await seed(
+      owner,
+      'org.hypercerts.claim.activity',
+      { title: 'Earlier' },
+      { createdAt: '2026-07-20T23:59:59Z' },
+    )
+    for (const [i, donor] of [
+      ...donors,
+      ...Array<string>(11).fill(donors[0] ?? did()),
+    ].entries()) {
+      await seed(platform, 'org.hypercerts.funding.receipt', {
+        to: { did: owner },
+        from: { did: donor },
+        currency: i === 0 ? 'EUR' : 'usd',
+        amount: '0.10',
+        occurredAt: `2026-07-21T00:00:${String(i).padStart(2, '0')}Z`,
+      })
+    }
+    const first = await pageFor(byActor, fields, 1)
+    expect(first.rows).toMatchObject([
+      {
+        type: 'group',
+        kind: 'gift-received',
+        count: 23,
+        summary: {
+          donors: 12,
+          targetCount: 12,
+          totals: [
+            { currency: 'USD', amount: '2.20' },
+            { currency: 'EUR', amount: '0.10' },
+          ],
+        },
+      },
+    ])
+    const group = first.rows[0]
+    expect(group?.type === 'group' && group.subjects).toHaveLength(10)
+    expect(first.cursor).toBeTruthy()
+    const next = await pageFor(byActor, fields, 1, first.cursor)
+    expect(next.rows).toMatchObject([{ row: { uri: older } }])
+    expect(next.cursor).toBeUndefined()
+  })
+
+  it('keeps anonymous gifts apart by funded activity without requiring named donors', async () => {
+    const owner = did(),
+      platform = did()
+    const activities = await Promise.all(
+      [1, 2].map(() => seed(owner, 'org.hypercerts.claim.activity', {})),
+    )
+    const project = await seed(owner, 'org.hypercerts.collection', {
+      type: 'project',
+      items: activities.map((uri) => ({ itemIdentifier: { uri, cid } })),
+    })
+    for (const uri of activities) {
+      for (let i = 0; i < 2; i++) {
+        const receipt = await seed(platform, 'org.hypercerts.funding.receipt', {
+          for: { uri, cid },
+          to: { did: owner },
+        })
+        await index(receipt, uri)
+      }
+    }
+    const page = await pageFor(bySubject, {
+      subject: project,
+      trustedRecorders: [platform],
+      kinds: ['gift-received'],
+    })
+    expect(page.rows).toHaveLength(2)
+    for (const uri of activities) {
+      const group = page.rows.find(
+        (row) => row.type === 'group' && row.summary?.context?.uri === uri,
+      )
+      expect(group).toMatchObject({
+        count: 2,
+        subjects: [],
+        summary: { context: { uri }, donors: 0, totals: [] },
+      })
+    }
+  })
+
+  it('checks the actual recorder, amount, issuer and current recipient response before pagination', async () => {
+    const owner = did(),
+      issuer = did(),
+      platform = did()
+    const badge = await seed(issuer, 'app.certified.badge.definition', {
+      badgeType: 'recognition',
+      title: 'Verified',
+      allowedIssuers: [{ did: issuer }],
+    })
+    const award = { subject: { did: owner }, badge: { uri: badge, cid } }
+    const uri = await seed(issuer, 'app.certified.badge.award', award)
+    await seed(did(), 'app.certified.badge.award', award)
+    const response = { badgeAward: { uri, cid }, response: 'accepted' }
+    await seed(owner, 'app.certified.badge.response', response)
+    const fields = { actorDid: owner, trustedRecorders: [platform] }
+    expect((await pageFor(byActor, fields)).rows).toMatchObject([
+      { row: { kind: 'badge', uri } },
+    ])
+    await seed(
+      owner,
+      'app.certified.badge.response',
+      { ...response, response: 'rejected' },
+      { createdAt: '2026-07-22T00:00:00Z' },
+    )
+    const receipt = {
+      from: { did: issuer },
+      to: { did: owner },
+      amount: '10',
+      currency: 'USD',
+    }
+    await seed(did(), 'org.hypercerts.funding.receipt', receipt)
+    await seed(platform, 'org.hypercerts.funding.receipt', {
+      ...receipt,
+      amount: 'NaN',
+    })
+    const valid = await seed(
+      platform,
+      'org.hypercerts.funding.receipt',
+      receipt,
+    )
+    const page = await pageFor(byActor, fields, 1)
+    expect(page.rows).toMatchObject([
+      { row: { kind: 'gift-received', uri: valid, subject: { did: issuer } } },
+    ])
+    expect(page.cursor).toBeUndefined()
+  })
+})
+
+describe('certified-workspace', () => {
+  const feed = createWorkspace(
+    {
+      database: {
+        query: (sql, values) => pool.query(sql, [...(values ?? [])]),
+      },
+    },
+    { trustedQualityLabelerDids: [] },
+  )
+  const parse = (actors: unknown, kinds: string[] = []) =>
+    feed.parseParams({ $type: feed.paramsType, actors, kinds })
+
+  it('requires an explicit bounded public author scope', () => {
+    const actor = did()
+    expect(parse([actor, actor]).actors).toEqual([actor])
+    const workspace = Array.from({ length: 1001 }, did)
+    expect(parse([...workspace, workspace[0]]).actors).toEqual(workspace)
+    for (const actors of [[], [actor, 'bad'], [...workspace, actor]]) {
+      expect(() => parse(actors)).toThrow()
+    }
+    expect(() => parse([actor], ['unknown'])).toThrow()
+  })
+
+  it('paginates equal-time personal and group actions together and includes activity updates', async () => {
+    const person = did()
+    const group = did()
+    const activity = await seed(group, 'org.hypercerts.claim.activity', {
+      title: 'Survey',
+    })
+    const update = await seed(group, 'org.hypercerts.context.attachment', {
+      subjects: [{ uri: activity, cid }],
+      contentType: 'update',
+    })
+    const like = await seed(person, 'app.certified.feed.like', {
+      subject: { uri: update, cid },
+    })
+    await seed(did(), 'org.hypercerts.claim.activity', {})
+    await seed(person, 'org.hypercerts.collection', { type: 'other' })
+    const params = parse([person, group])
+    const first = await feed.loadPage({ params, limit: 2 })
+    expect(first.cursor).toBeTruthy()
+    const second = await feed.loadPage({
+      params,
+      limit: 2,
+      cursor: first.cursor ?? '',
+    })
+    expect(second.cursor).toBeUndefined()
+    const items = itemEntries([...first.rows, ...second.rows]).map(
+      (entry) => entry.row,
+    )
+    expect(items.map((row) => row.uri)).toEqual(
+      [activity, update, like].sort().reverse(),
+    )
+    expect(items.find((row) => row.kind === 'like')).toMatchObject({
+      subject: { uri: update },
+      context: { uri: activity },
+    })
+    const filtered = await feed.loadPage({
+      params: parse([group], ['update']),
+      limit: 1,
+    })
+    expect(filtered.rows).toMatchObject([
+      { row: { kind: 'update', subject: { uri: activity } } },
+    ])
+    expect(filtered.cursor).toBeUndefined()
+  })
+
+  it('rejects disallowed issuers, malformed JSON and unusable timestamps before limiting', async () => {
+    const actor = did()
+    const badge = await seed(did(), 'app.certified.badge.definition', {
+      allowedIssuers: [did()],
+    })
+    await seed(actor, 'app.certified.badge.award', {
+      badge: { uri: badge, cid },
+      subject: { did: did() },
+    })
+    const malformed = await seed(actor, 'org.hypercerts.claim.activity', {})
+    await pool.query(
+      `UPDATE happyview_records SET record = '{bad' WHERE uri=$1`,
+      [malformed],
+    )
+    await seed(
+      actor,
+      'org.hypercerts.claim.activity',
+      {},
+      { createdAt: '2026-01-01', indexedAt: 'infinity' },
+    )
+    const valid = await seed(
+      actor,
+      'org.hypercerts.collection',
+      { type: 'project' },
+      { createdAt: 'bad', indexedAt: '2026-01-01 10:00:00+00' },
+    )
+    const page = await feed.loadPage({ params: parse([actor]), limit: 1 })
+    expect(page.rows).toMatchObject([
+      { row: { uri: valid, sortAt: '2026-01-01T10:00:00.000000Z' } },
+    ])
+    expect(page.cursor).toBeUndefined()
+  })
 })
 
 describe('certified-network view query against Postgres', () => {

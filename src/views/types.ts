@@ -2,27 +2,14 @@ import type { $Typed, DidString, Schema } from '@atproto/lex'
 
 import type {
   AccountRef,
+  DaySummary,
   RecordRef,
 } from '../lexicons/org/hypercerts/view/defs.js'
 import type { ViewRecordContext } from './record-reader.js'
 import type { RecordEngagement } from '../lexicons/org/hypercerts/view/getFeed.js'
 
-/** Public item kinds emitted by the org.hypercerts.view feed procedures. */
-export const VIEW_KINDS = [
-  'cert',
-  'collection',
-  'project-with-cert',
-  'evaluation',
-  'measurement',
-  'endorsement',
-  'update',
-  'repost',
-  'project-follow',
-  'account-follow',
-] as const
-
-/** One public item kind understood by the view feed contract. */
-export type ViewKind = (typeof VIEW_KINDS)[number]
+/** The wire kind is open. Each registered feed declares and validates its own finite set. */
+export type ViewKind = string
 
 /** Account reference accepted in item and group ref unions. */
 export type ViewAccountRef = $Typed<AccountRef>
@@ -87,6 +74,8 @@ export interface ViewRecordHydration {
 
 /** Feed-owned custom record view variant with its builder and generated lexicon validator. */
 export interface ViewCustomRecordViewDefinition {
+  /** Safe to build from a generic record read after optional hydration fails. */
+  readonly independentOfHydration?: boolean
   readonly $type: string
   readonly build: (input: ViewCustomRecordViewInput) => unknown
   readonly validate: Schema
@@ -128,6 +117,8 @@ export interface ResolvedViewFeedRequest<
 
 /** One selected record projected into the fields needed for itemView. */
 export interface ViewFeedRow {
+  /** SQL can return a complete group at the cursor position of its newest item. */
+  readonly group?: ViewFeedGroupEntry
   readonly uri: string
   readonly cid?: string
   readonly actorDid: DidString
@@ -154,7 +145,8 @@ export interface ViewFeedItemEntry {
 export interface ViewFeedGroupEntry {
   readonly type: 'group'
   readonly kind: ViewKind
-  readonly anchor: ViewGroupAnchor
+  readonly anchor?: ViewGroupAnchor
+  readonly summary?: DaySummary
   readonly count: number
   readonly actors: readonly ViewPartyRef[]
   readonly subjects?: readonly ViewPartyRef[]

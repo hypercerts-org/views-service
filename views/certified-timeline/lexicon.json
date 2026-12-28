@@ -1,0 +1,35 @@
+{
+  "lexicon": 1,
+  "id": "org.hypercerts.view.certifiedTimeline",
+  "defs": {
+    "timelineParams": {
+      "type": "object",
+      "required": ["subject"],
+      "properties": {
+        "subject": { "type": "string", "format": "at-uri", "maxLength": 8192 },
+        "trustedRecorders": {
+          "type": "array",
+          "items": { "type": "string", "format": "did", "maxLength": 256 }
+        },
+        "includeEngagement": { "type": "boolean" },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "knownValues": [
+              "project",
+              "activity",
+              "update",
+              "attachment",
+              "evaluation",
+              "measurement",
+              "badge",
+              "badge-unanswered",
+              "gift-received"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "lexicon": 1,
+  "id": "org.hypercerts.view.certifiedWorkspace",
+  "defs": {
+    "workspaceParams": {
+      "type": "object",
+      "required": ["actors"],
+      "properties": {
+        "actors": {
+          "type": "array",
+          "description": "Authors of public records. One to 1001 distinct DIDs within the request size limit. This service neither reads nor verifies workspace memberships.",
+          "minLength": 1,
+          "items": { "type": "string", "format": "did", "maxLength": 256 }
+        },
+        "kinds": {
+          "type": "array",
+          "description": "Omit or pass an empty list for all actions.",
+          "items": {
+            "type": "string",
+            "knownValues": [
+              "activity",
+              "project",
+              "list",
+              "update",
+              "comment",
+              "attachment",
+              "like",
+              "repost",
+              "endorsement",
+              "badge",
+              "evaluation",
+              "measurement",
+              "account-follow",
+              "project-follow"
+            ]
+          }
+        }
+      }
+    },
+    "actionRecordView": {
+      "type": "object",
+      "description": "Compact action details, badge labels and icons for workspace history.",
+      "required": ["uri"],
+      "properties": {
+        "uri": { "type": "string", "format": "at-uri" },
+        "cid": { "type": "string", "format": "cid" },
+        "title": { "type": "string", "maxLength": 800 },
+        "iconCid": { "type": "string", "format": "cid" },
+        "shortDescription": { "type": "string", "maxLength": 2000 },
+        "contentType": { "type": "string", "maxLength": 256 },
+        "value": { "type": "string", "maxLength": 256 },
+        "unit": { "type": "string", "maxLength": 256 }
+      }
+    }
+  }
+}

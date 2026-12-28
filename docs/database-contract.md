@@ -99,6 +99,16 @@ The view feeds under `views/<feed>/query.sql` own their selection and fixed bind
 
 Every caller-controlled SQL value is bound. TEXT-backed JSON is decoded only in per-consumer guarded projections; no whole-table JSON conversion is materialized. Selection returns only the fields needed for flat row mapping and cursor positions, never raw source JSON. Invalid source records do not abort the page and are not selected. Hydration is a separate later read, so dropping or falling back display views never changes selection or cursor advancement.
 
+### `certified-profile` and `certified-timeline` selection
+
+Each feed owns its scope query. Both append `src/views/event-page.sql`, binding the profile DID or subject URI, trusted recorder DIDs, kinds, cursor timestamp, cursor URI and limit plus one. Profile selection checks inbound DID fields after a text prefilter that retains escaped JSON. Timeline selection expands current project members, looks up candidates with `happyview_record_refs`, checks the actual subject or funding `for` field and deduplicates by source URI.
+
+Eligibility checks the current badge definition, allowed issuers and latest valid recipient response, payment amount and currency, and event time. The timestamp preference is attachment capture or receipt occurrence, then creation, then indexing. The upper bound is statement time plus five minutes. Daily groups rank all eligible members before the cursor comparison. Only selected groups contribute to display refs and monetary totals. As with other feeds, a page reflects current records; edits between requests can move a group.
+
+### `certified-workspace` selection
+
+`views/certified-workspace/query.sql` binds explicit author DIDs, kinds, cursor timestamp, cursor URI and limit plus one. It selects current authored records, including activities, projects, lists, attachments, likes, reposts, awards, evaluations, measurements and direct follows. Award definitions determine eligible issuers and classification. An issued award describes the author's action only. Attachment parent lookup is limited to the selected page. No private membership data is queried.
+
 ### `following-activity` selection
 
 `views/following-activity/query.sql` resolves the viewer graph, followed projects, matching target rows, classification, timestamp normalization, and keyset pagination in one parameterized statement. Both endpoints use the same selection; `getFeed` additionally runs its combined record-and-engagement hydration batch after selection. Each candidate record must have `$type` equal to its row's collection; invalid JSON or a mismatched `$type` is absent.
