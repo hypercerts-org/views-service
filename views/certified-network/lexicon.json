@@ -7,6 +7,10 @@
       "type": "object",
       "description": "Parameters for the certified-network view feed. The params object requires $type org.hypercerts.view.certifiedNetwork#networkParams at runtime.",
       "properties": {
+        "includeEngagement": {
+          "type": "boolean",
+          "description": "Include counts and viewer reaction URIs alongside display records in getFeed. Defaults to false. Has no effect on getFeedSkeleton."
+        },
         "kinds": {
           "type": "array",
           "description": "Item kinds to include. Omitted or empty selects every supported kind. The service deduplicates values and caps them at 16 kinds after deduplication; this array has no Lexicon maxLength so the cap lives in service code.",

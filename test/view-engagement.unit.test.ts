@@ -34,7 +34,7 @@ import {
   type ViewEngagementHydration,
   type ViewEngagementQueryExecutor,
   type ViewEngagementQueryRow,
-} from '../views/following-activity/engagement-reader.js'
+} from '../src/views/engagement-reader.js'
 import { FOLLOWING_ACTIVITY_ENGAGEMENT_VIEW } from '../views/following-activity/engagement-view.js'
 
 const viewerDid = 'did:plc:ar7c4by46qjdydhdevvrndac'
@@ -264,7 +264,7 @@ describe('PostgresViewEngagementReader', () => {
     const database: ViewEngagementQueryExecutor = {
       query: (text, values = []) => {
         seenQuery = text
-        expect(values).toEqual([[targetUri, updateUri, missingUri]])
+        expect(values).toEqual([[targetUri, updateUri, missingUri], null])
         return Promise.resolve({
           rows: [
             validRow(targetUri, {
@@ -737,7 +737,7 @@ describe('ViewHydratedFeedService engagement batching', () => {
 
     expect(actors.calls).toHaveLength(1)
     expect(databaseCalls).toHaveLength(1)
-    expect(databaseCalls[0]?.values).toEqual([expectedUris])
+    expect(databaseCalls[0]?.values).toEqual([expectedUris, null])
     expect(records.calls).toEqual([])
     expect(output.records).toHaveLength(expectedUris.length)
     expect(new Set(output.records.map((record) => record.uri)).size).toBe(

@@ -23,6 +23,7 @@ import type {
   ViewFeedEntry,
   ViewFeedGroupEntry,
   ViewPartyRef,
+  ViewRecordHydration,
 } from './types.js'
 import type {
   ViewFeedOutputRow,
@@ -184,7 +185,16 @@ export class ViewHydratedFeedService implements ViewFeedReader {
       ),
     )
 
-    return { feed, actors, records, ...cursor }
+    const { engagement } = recordBatch
+    return {
+      feed,
+      actors,
+      records,
+      ...cursor,
+      ...(engagement !== undefined && engagement.length > 0
+        ? { engagement }
+        : {}),
+    }
   }
 
   // A feed-owned hydrator replaces the generic record batch, not adds to it.
@@ -192,20 +202,25 @@ export class ViewHydratedFeedService implements ViewFeedReader {
   private async readRecords(
     resolved: ResolvedViewFeedRequest,
     uris: readonly string[],
-  ): Promise<{
-    readonly records: ReadonlyMap<string, ViewRecordContext>
-    readonly custom?: ReadonlyMap<string, unknown>
-    readonly customRecordViews?:
-      readonly ViewCustomRecordViewDefinition[] | undefined
-  }> {
+  ): Promise<
+    ViewRecordHydration & {
+      readonly customRecordViews?:
+        readonly ViewCustomRecordViewDefinition[] | undefined
+    }
+  > {
     if (resolved.feed.hydrateRecords !== undefined) {
       try {
-        const hydration = await resolved.feed.hydrateRecords(uris)
-        return {
-          ...hydration,
-          ...(resolved.feed.customRecordViews === undefined
-            ? {}
-            : { customRecordViews: resolved.feed.customRecordViews }),
+        const hydration = await resolved.feed.hydrateRecords(
+          uris,
+          resolved.request,
+        )
+        if (hydration !== undefined) {
+          return {
+            ...hydration,
+            ...(resolved.feed.customRecordViews === undefined
+              ? {}
+              : { customRecordViews: resolved.feed.customRecordViews }),
+          }
         }
       } catch (error) {
         this.logger?.warn(

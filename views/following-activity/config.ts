@@ -31,7 +31,7 @@ import type {
   ViewPartyRef,
   ViewRecordViewsConfig,
 } from '../../src/views/types.js'
-import { PostgresViewEngagementReader } from './engagement-reader.js'
+import { PostgresViewEngagementReader } from '../../src/views/engagement-reader.js'
 import { FOLLOWING_ACTIVITY_ENGAGEMENT_VIEW } from './engagement-view.js'
 
 export const FOLLOWING_ACTIVITY_FEED_ID = 'following-activity' as const

@@ -349,23 +349,61 @@ describe('view HTTP routes', () => {
     const actors = fakeActors()
     const records = fakeRecords()
     const { app, database } = buildViewApp({
-      responses: [[certifiedRow()]],
+      responses: [
+        [certifiedRow()],
+        [
+          certifiedRow({
+            collection: 'org.hypercerts.claim.activity',
+            record: JSON.stringify({
+              $type: 'org.hypercerts.claim.activity',
+              title: 'Restore the watershed',
+            }),
+            like_count: '3',
+            repost_count: '0',
+            reply_count: '1',
+            viewer_likes: null,
+            viewer_reposts: null,
+          }),
+        ],
+      ],
       actors,
       records,
     })
 
     const response = await app.fetch(
-      post(hydratedPath, JSON.stringify(viewRequest())),
+      post(
+        hydratedPath,
+        JSON.stringify(
+          viewRequest({
+            params: {
+              $type: CERTIFIED_NETWORK_PARAMS_TYPE,
+              includeEngagement: true,
+            },
+          }),
+        ),
+      ),
     )
     const rawBody: unknown = await response.json()
 
     expect(response.status).toBe(200)
-    expect(database.calls).toHaveLength(1)
+    expect(database.calls).toHaveLength(2)
+    expect(database.calls[1]?.values).toEqual([[uri], viewerDid])
     expect(actors.calls).toEqual([[actorDid]])
-    expect(records.calls).toEqual([[uri]])
+    expect(records.calls).toEqual([])
     expect(() => feedOutput.schema.parse(rawBody)).not.toThrow()
     if (!isJsonObject(rawBody)) throw new Error('Expected JSON object')
     expect(rawBody).toMatchObject({
+      engagement: [
+        {
+          uri,
+          viewerDid,
+          likeCount: 3,
+          repostCount: 0,
+          replyCount: 1,
+          viewerLike: null,
+          viewerRepost: null,
+        },
+      ],
       feed: [
         {
           $type: 'org.hypercerts.view.defs#itemView',
@@ -622,7 +660,12 @@ describe('view HTTP routes', () => {
     [
       CERTIFIED_NETWORK_FEED_ID,
       CERTIFIED_NETWORK_PARAMS_TYPE,
-      ['kinds', 'trustedEvaluators', 'organizationQuality'],
+      [
+        'kinds',
+        'trustedEvaluators',
+        'organizationQuality',
+        'includeEngagement',
+      ],
     ],
     [
       FOLLOWING_ACTIVITY_FEED_ID,

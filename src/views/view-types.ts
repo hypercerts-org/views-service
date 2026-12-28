@@ -1,4 +1,5 @@
 import type { $Typed } from '@atproto/lex'
+import type { RecordEngagement } from '../lexicons/org/hypercerts/view/getFeed.js'
 
 import type {
   ActivityRecordView,
@@ -36,6 +37,7 @@ export interface ViewSkeletonOutput {
 
 /** Response body of org.hypercerts.view.getFeed. */
 export interface ViewGetFeedOutput {
+  readonly engagement?: readonly RecordEngagement[]
   readonly feed: readonly ViewFeedOutputRow[]
   readonly actors: readonly ActorViewBasic[]
   readonly records: readonly ViewRecordView[]

@@ -7,6 +7,7 @@ import {
   type OrganizationQualityPolicy,
 } from '../../src/feed/types.js'
 import { networkParams } from '../../src/lexicons/org/hypercerts/view/certifiedNetwork.defs.js'
+import { PostgresViewEngagementReader } from '../../src/views/engagement-reader.js'
 import {
   assertViewParamsMatchLexicon,
   parseViewKinds,
@@ -68,6 +69,7 @@ const SOURCE_KINDS: Record<
 
 /** Feed-owned normalized params for certified-network. */
 export interface CertifiedNetworkViewParams extends NormalizedViewParams {
+  readonly includeEngagement?: boolean
   readonly trustedEvaluators: readonly string[]
   readonly organizationQuality?: OrganizationQualityPolicy
 }
@@ -158,6 +160,11 @@ const ACCEPTED_PARAMS: readonly ViewParamInfo[] = [
     description:
       'Organization quality policy with allowed labels and includeUnrated applied before pagination. Applies only to known organizations.',
   },
+  {
+    name: 'includeEngagement',
+    description:
+      'Include counts and viewer reaction URIs alongside display records in getFeed. Defaults to false.',
+  },
 ]
 
 const CERTIFIED_NETWORK_PARAMS_CONTEXT: ViewParamsContext = {
@@ -184,6 +191,9 @@ const parseCertifiedNetworkParams = (
   return {
     kinds,
     trustedEvaluators,
+    ...(rawParams.includeEngagement === true
+      ? { includeEngagement: true }
+      : {}),
     ...(organizationQuality === undefined ? {} : { organizationQuality }),
   }
 }
@@ -231,6 +241,17 @@ export const createCertifiedNetworkFeed = (
       maxLimit: 50,
       grouping,
       recordViews: RECORD_VIEWS,
+      hydrateRecords: (uris, { params, viewerDid }) => {
+        if (
+          !('includeEngagement' in params) ||
+          params.includeEngagement !== true
+        )
+          return undefined
+        return new PostgresViewEngagementReader(runtime.database).getByUris(
+          uris,
+          viewerDid,
+        )
+      },
       parseParams: parseCertifiedNetworkParams,
       sql: CERTIFIED_NETWORK_QUERY,
       bind: ({ request, cursor, fetchLimit }) => {

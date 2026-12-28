@@ -106,6 +106,11 @@
               },
               "description": "The record view of every record the page names, once per URI, chosen by the feed. A feed emits at most one record view per URI: a feed-configured counts view such as org.hypercerts.view.defs#engagementView replaces the display view for that URI, and clients join the view to the row by URI. The union is open: clients must tolerate unknown $type values."
             },
+            "engagement": {
+              "type": "array",
+              "items": { "type": "ref", "ref": "#recordEngagement" },
+              "description": "Optional current counts and viewer reactions alongside display records. Join by URI. Missing entries mean unavailable, never zero."
+            },
             "cursor": {
               "type": "string",
               "maxLength": 4096,
@@ -113,6 +118,29 @@
             }
           }
         }
+      }
+    },
+    "recordEngagement": {
+      "type": "object",
+      "required": [
+        "uri",
+        "viewerDid",
+        "likeCount",
+        "repostCount",
+        "replyCount",
+        "viewerLike",
+        "viewerRepost"
+      ],
+      "nullable": ["viewerLike", "viewerRepost"],
+      "description": "Counts distinct liking and reposting accounts and direct comment records. Reaction URIs identify the resolved viewer's public records; null means no reaction.",
+      "properties": {
+        "uri": { "type": "string", "format": "at-uri" },
+        "viewerDid": { "type": "string", "format": "did" },
+        "likeCount": { "type": "integer", "minimum": 0 },
+        "repostCount": { "type": "integer", "minimum": 0 },
+        "replyCount": { "type": "integer", "minimum": 0 },
+        "viewerLike": { "type": "string", "format": "at-uri" },
+        "viewerRepost": { "type": "string", "format": "at-uri" }
       }
     }
   }

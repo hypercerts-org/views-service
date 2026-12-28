@@ -5,6 +5,7 @@ import type {
   RecordRef,
 } from '../lexicons/org/hypercerts/view/defs.js'
 import type { ViewRecordContext } from './record-reader.js'
+import type { RecordEngagement } from '../lexicons/org/hypercerts/view/getFeed.js'
 
 /** Public item kinds emitted by the org.hypercerts.view feed procedures. */
 export const VIEW_KINDS = [
@@ -79,6 +80,7 @@ export interface ViewCustomRecordViewInput {
 
 /** Result of one feed-owned record and custom-data hydration batch. */
 export interface ViewRecordHydration {
+  readonly engagement?: readonly RecordEngagement[]
   readonly records: ReadonlyMap<string, ViewRecordContext>
   readonly custom?: ReadonlyMap<string, unknown>
 }
@@ -190,7 +192,8 @@ export interface ViewFeedMetadata {
   readonly customRecordViews?: readonly ViewCustomRecordViewDefinition[]
   readonly hydrateRecords?: (
     uris: readonly string[],
-  ) => Promise<ViewRecordHydration>
+    request: ViewFeedPageRequest,
+  ) => Promise<ViewRecordHydration> | undefined
 }
 
 /** View feed metadata and loader accepted by registry construction before parser validation. */
