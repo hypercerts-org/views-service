@@ -350,6 +350,99 @@ describe('public Certified events', () => {
     }
   })
 
+  it('drops invalid follow DIDs before grouping and paging a profile', async () => {
+    const actor = did()
+    const subject = did()
+    const follow = await seed(actor, 'app.certified.graph.follow', { subject })
+    for (const invalid of ['did:plc:bad:', 'did:plc:bad%', 'did:m1:bad']) {
+      await seed(actor, 'app.certified.graph.follow', { subject: invalid })
+    }
+    await seed('did:plc:bad:', 'app.certified.graph.follow', { subject: actor })
+    const page = await pageFor(byActor, { actorDid: actor }, 1)
+    expect(page.rows).toMatchObject([
+      { row: { kind: 'following', uri: follow, subject: { did: subject } } },
+    ])
+    expect(page.cursor).toBeUndefined()
+  })
+
+  it('resolves definitions by URI but accepts only replies to the current award CID', async () => {
+    const owner = did()
+    const issuer = did()
+    const definition = await seed(issuer, 'app.certified.badge.definition', {
+      title: 'Verified',
+      badgeType: 'recognition',
+    })
+    const uri = await seed(issuer, 'app.certified.badge.award', {
+      subject: owner,
+      badge: { uri: definition },
+    })
+    const fields = { actorDid: owner }
+    for (const badgeAward of [{ uri }, { uri, cid: staleCid }]) {
+      await seed(owner, 'app.certified.badge.response', {
+        badgeAward,
+        response: 'accepted',
+      })
+    }
+    expect((await pageFor(byActor, fields)).rows).toEqual([])
+    await seed(owner, 'app.certified.badge.response', {
+      badgeAward: { uri, cid },
+      response: 'accepted',
+    })
+    expect((await pageFor(byActor, fields)).rows).toMatchObject([
+      { row: { kind: 'badge', uri, context: { uri: definition } } },
+    ])
+  })
+
+  it('uses recipient indexing order, nulls last and URI ties for record badges', async () => {
+    const owner = did()
+    const issuer = did()
+    const subject = await seed(owner, 'org.hypercerts.claim.activity', {})
+    const definition = await seed(issuer, 'app.certified.badge.definition', {
+      title: 'Verified',
+      badgeType: 'recognition',
+    })
+    const uri = await seed(issuer, 'app.certified.badge.award', {
+      subject: { uri: subject, cid },
+      badge: { uri: definition, cid: staleCid },
+    })
+    await index(uri, subject)
+    const rows = async () => (await pageFor(bySubject, { subject })).rows
+    const accepted = { badgeAward: { uri, cid }, response: 'accepted' }
+    const rejected = { ...accepted, response: 'rejected' }
+    await seed(issuer, 'app.certified.badge.response', accepted)
+    await seed(owner, 'app.certified.badge.response', {
+      ...rejected,
+      badgeAward: { uri, cid: staleCid },
+    })
+    expect(await rows()).toMatchObject([
+      { row: { kind: 'badge-unanswered', uri } },
+    ])
+    await seed(owner, 'app.certified.badge.response', accepted, {
+      indexedAt: null,
+    })
+    expect(await rows()).toMatchObject([{ row: { kind: 'badge', uri } }])
+    await seed(owner, 'app.certified.badge.response', accepted)
+    const indexedAt = '2026-07-22T00:00:00Z'
+    await seed(owner, 'app.certified.badge.response', rejected, {
+      key: 'a',
+      createdAt: '2026-07-18T00:00:00Z',
+      indexedAt,
+    })
+    expect(await rows()).toEqual([])
+    await seed(owner, 'app.certified.badge.response', accepted, {
+      key: 'b',
+      createdAt: '2026-07-17T00:00:00Z',
+      indexedAt,
+    })
+    await seed(
+      owner,
+      'app.certified.badge.response',
+      { ...rejected, response: 'unknown' },
+      { indexedAt: '2026-07-23T00:00:00Z' },
+    )
+    expect(await rows()).toMatchObject([{ row: { kind: 'badge', uri } }])
+  })
+
   it('checks the actual recorder, amount, issuer and current recipient response before pagination', async () => {
     const owner = did(),
       issuer = did(),
@@ -463,6 +556,36 @@ describe('certified-workspace', () => {
       { row: { kind: 'update', subject: { uri: activity } } },
     ])
     expect(filtered.cursor).toBeUndefined()
+  })
+
+  it('selects only direct follows of current projects before limiting', async () => {
+    const actor = did()
+    const project = await seed(did(), 'org.hypercerts.collection', {
+      type: 'project',
+    })
+    const list = await seed(did(), 'org.hypercerts.collection', {
+      type: 'list:projects',
+    })
+    const follow = await seed(actor, 'app.certified.graph.entityFollow', {
+      subject: { uri: project },
+    })
+    for (const uri of [list, `${project}-deleted`]) {
+      await seed(actor, 'app.certified.graph.entityFollow', {
+        subject: { uri },
+      })
+    }
+    await seed(actor, 'app.certified.graph.entityFollow', {
+      subject: { uri: project },
+      via: { uri: list, cid },
+    })
+    await seed(actor, 'app.certified.graph.follow', { subject: 'did:plc:bad:' })
+    const page = await feed.loadPage({ params: parse([actor]), limit: 1 })
+    expect(page.rows).toMatchObject([
+      {
+        row: { kind: 'project-follow', uri: follow, subject: { uri: project } },
+      },
+    ])
+    expect(page.cursor).toBeUndefined()
   })
 
   it('rejects disallowed issuers, malformed JSON and unusable timestamps before limiting', async () => {

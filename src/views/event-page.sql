@@ -20,6 +20,8 @@
       WHEN event NOT IN ('received','record-badge') THEN event
     END AS kind
   FROM scoped e
+  -- listBadgeAwards resolves the current definition by URI, including older
+  -- awards with a stale or absent definition CID. Responses pin the award version.
   LEFT JOIN happyview_records d ON e.collection = 'app.certified.badge.award'
     AND d.uri = e.body#>>'{badge,uri}' AND d.collection = 'app.certified.badge.definition'
   CROSS JOIN LATERAL (
@@ -29,19 +31,16 @@
     SELECT b->>'response' AS status
     FROM happyview_records r
     CROSS JOIN LATERAL (SELECT CASE WHEN pg_input_is_valid(r.record,'jsonb') THEN r.record::jsonb END AS b OFFSET 0) parsed
-    CROSS JOIN LATERAL (
-      SELECT coalesce(
-        CASE WHEN b->>'createdAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
-          AND b->>'createdAt' !~ '-00:00$' AND pg_input_is_valid(b->>'createdAt','timestamptz') THEN (b->>'createdAt')::timestamptz END,
-        CASE WHEN r.indexed_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}(:[0-9]{2})?)$'
-          AND pg_input_is_valid(r.indexed_at,'timestamptz') THEN r.indexed_at::timestamptz END) AS ts
-    ) rt
     WHERE e.collection = 'app.certified.badge.award' AND r.collection = 'app.certified.badge.response'
       AND r.did = CASE WHEN e.subject LIKE 'at://%' THEN split_part(e.subject,'/',3) ELSE e.subject END
       AND b->>'$type' = r.collection AND b#>>'{badgeAward,uri}' = e.uri
-      AND jsonb_typeof(b#>'{badgeAward,cid}') = 'string' AND length(b#>>'{badgeAward,cid}') BETWEEN 1 AND 512
-      AND b->>'response' IN ('accepted','rejected') AND ts IS NOT NULL
-    ORDER BY ts DESC, r.uri DESC LIMIT 1
+      AND jsonb_typeof(b#>'{badgeAward,cid}') = 'string' AND length(e.cid) BETWEEN 1 AND 512
+      AND b#>>'{badgeAward,cid}' = e.cid
+      AND b->>'response' IN ('accepted','rejected')
+    -- Recipient decisions follow indexing order, even when createdAt is backdated.
+    ORDER BY CASE WHEN r.indexed_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ]([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-][0-9]{2}(:[0-5][0-9](:[0-5][0-9])?)?)$'
+      AND r.indexed_at !~ '-00(:00(:00)?)?$' AND pg_input_is_valid(r.indexed_at,'timestamptz')
+      THEN r.indexed_at::timestamptz END DESC NULLS LAST, r.uri DESC LIMIT 1
   ) reply ON true
   CROSS JOIN LATERAL (
     SELECT coalesce(e.body->>'amount',e.body->>'netAmount') AS amount,
@@ -50,12 +49,14 @@
   WHERE event IS NOT NULL AND e.body->>'$type' = e.collection
     AND e.uri = 'at://'||e.did||'/'||e.collection||'/'||split_part(e.uri,'/',5)
     AND split_part(e.uri,'/',5) ~ '^[a-zA-Z0-9._~:-]{1,255}$' AND split_part(e.uri,'/',5) NOT IN ('.','..')
-    AND length(e.did) <= 256 AND e.did ~ '^did:[a-z0-9]+:[a-zA-Z0-9._%:-]+$'
-    AND (event NOT IN ('follower','following') OR (e.subject ~ '^did:[a-z0-9]+:[a-zA-Z0-9._%:-]+$' AND length(e.subject) <= 256))
+    -- Keep the same DID syntax and length as accountRef before grouping and paging.
+    AND length(e.did) <= 256 AND e.did COLLATE "C" ~ '^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$'
+    AND (event NOT IN ('follower','following') OR (
+      length(e.subject) <= 256 AND e.subject COLLATE "C" ~ '^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$'
+    ))
     AND (e.collection <> 'app.certified.badge.award' OR (
       badge->>'$type' = d.collection AND jsonb_typeof(badge->'title') = 'string' AND trim(badge->>'title') <> ''
       AND e.subject IS NOT NULL AND reply.status IS DISTINCT FROM 'rejected'
-      AND jsonb_typeof(e.body#>'{badge,cid}') = 'string' AND length(e.body#>>'{badge,cid}') BETWEEN 1 AND 512
       AND (NOT badge ? 'allowedIssuers' OR badge->'allowedIssuers' @> jsonb_build_array(e.did)
         OR badge->'allowedIssuers' @> jsonb_build_array(jsonb_build_object('did',e.did)))
       AND (badge->>'badgeType' IS DISTINCT FROM 'endorsement' OR e.subject <> e.did)

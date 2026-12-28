@@ -40,7 +40,9 @@ WITH decoded AS (
     def.uri AS badge_uri
   FROM decoded e
   CROSS JOIN LATERAL (
-    SELECT coalesce(e.body#>'{subjects,0}', e.body#>'{subject,0}', e.body->'subject') AS ref
+    SELECT CASE WHEN e.collection IN ('app.certified.graph.follow','app.certified.graph.entityFollow')
+      THEN e.body->'subject'
+      ELSE coalesce(e.body#>'{subjects,0}', e.body#>'{subject,0}', e.body->'subject') END AS ref
   ) target
   LEFT JOIN happyview_records def ON e.collection = 'app.certified.badge.award'
     AND def.uri = e.body#>>'{badge,uri}' AND def.collection = 'app.certified.badge.definition'
@@ -50,15 +52,25 @@ WITH decoded AS (
   ) badge
   WHERE e.body->>'$type' = e.collection
     AND (e.collection <> 'app.certified.badge.award' OR (
-      jsonb_typeof(e.body#>'{badge,cid}') = 'string' AND length(e.body#>>'{badge,cid}') BETWEEN 1 AND 512
-      AND badge.value->>'$type' = def.collection
+      badge.value->>'$type' = def.collection
       AND (NOT badge.value ? 'allowedIssuers' OR badge.value->'allowedIssuers' @> jsonb_build_array(e.did)
         OR badge.value->'allowedIssuers' @> jsonb_build_array(jsonb_build_object('did',e.did)))
       AND (badge.value->>'badgeType' IS DISTINCT FROM 'endorsement' OR target.ref->>'did' IS DISTINCT FROM e.did)
     ))
+    AND (e.collection <> 'app.certified.graph.follow' OR (
+      length(e.body->>'subject') <= 256
+      AND (e.body->>'subject') COLLATE "C" ~ '^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$'
+    ))
     AND (e.collection <> 'app.certified.graph.entityFollow' OR (
       coalesce(e.body->'via', 'null') = 'null'::jsonb
-      AND target.ref->>'uri' ~ '^at://did:[^/]+/org[.]hypercerts[.]collection/[^/]+$'
+      AND EXISTS (
+        SELECT FROM happyview_records p
+        WHERE p.uri = target.ref->>'uri' AND p.collection = 'org.hypercerts.collection'
+          AND p.uri COLLATE "C" ~ '^at://did:[a-z]+:[A-Za-z0-9._:%-]*[A-Za-z0-9._-]/org[.]hypercerts[.]collection/[A-Za-z0-9_~.:-]+$'
+          AND length(split_part(p.uri,'/',3)) <= 2048 AND length(split_part(p.uri,'/',5)) <= 512
+          AND split_part(p.uri,'/',5) NOT IN ('.','..')
+          AND CASE WHEN pg_input_is_valid(p.record,'jsonb') THEN p.record::jsonb->>'type' END = 'project'
+      )
     ))
     AND (e.collection NOT IN ('app.certified.feed.like','app.certified.feed.repost') OR (
       target.ref->>'uri' LIKE 'at://%' AND jsonb_typeof(target.ref->'cid') = 'string'
