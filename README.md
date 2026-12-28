@@ -14,16 +14,19 @@ It does not ingest or write records, call PDS or AppView APIs, or keep history. 
 
 ## Endpoints
 
-| Route                                            | Purpose                                                                          |
-| ------------------------------------------------ | -------------------------------------------------------------------------------- |
-| `POST /xrpc/org.hypercerts.view.getFeedSkeleton` | View feed: ordered `itemView`/`groupView` rows without display hydration         |
-| `POST /xrpc/org.hypercerts.view.getFeed`         | View feed: the same rows plus page-level `actors` and `records` display views    |
-| `GET /xrpc/org.hypercerts.view.describeViews`    | Public list of registered view feeds, accepted kinds, params, and params `$type` |
-| `GET /`                                          | Short JSON description of the service                                            |
-| `GET /.well-known/did.json`                      | DID document when `SERVICE_DID` is a `did:web`                                   |
-| `GET /health`, `GET /ready`                      | Liveness and database readiness (keep private)                                   |
+| Route                                              | Purpose                                                                       |
+| -------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `POST /xrpc/org.hypercerts.view.getFeedSkeleton`   | View feed: ordered `itemView`/`groupView` rows without display hydration      |
+| `POST /xrpc/org.hypercerts.view.getFeed`           | View feed: the same rows plus page-level `actors` and `records` display views |
+| `POST /xrpc/org.hypercerts.view.getAccountStats`   | Public figures per account, including projects, follows and recognition       |
+| `POST /xrpc/org.hypercerts.view.getPortfolio`      | Created and funded projects for an account and its selected organizations     |
+| `POST /xrpc/org.hypercerts.view.getFundingSummary` | Funding totals for an account, project or activity                            |
+| `GET /xrpc/org.hypercerts.view.describeViews`      | Registered feeds and the NSIDs of additional public procedures                |
+| `GET /`                                            | Short JSON description of the service                                         |
+| `GET /.well-known/did.json`                        | DID document when `SERVICE_DID` is a `did:web`                                |
+| `GET /health`, `GET /ready`                        | Liveness and database readiness (keep private)                                |
 
-Both view POST procedures take a top-level JSON body:
+The [three additional procedures](docs/api.md#public-account-project-and-funding-queries) take their own JSON bodies. Only `getFeed` and `getFeedSkeleton` use this wrapper:
 
 ```json
 { "feedId": "certified-network", "viewerDid": "did:plc:...", "params": { "$type": "..." }, "limit": 20, "cursor": "..." }

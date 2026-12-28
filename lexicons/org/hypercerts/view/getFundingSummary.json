@@ -1,0 +1,107 @@
+{
+  "lexicon": 1,
+  "id": "org.hypercerts.view.getFundingSummary",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Summarize current funding receipts. Received totals include trusted platforms and matched pairs; given totals include trusted platforms. A by filter counts everything the specified recorder published.",
+      "errors": [
+        { "name": "InvalidRequest" },
+        { "name": "AuthenticationRequired" },
+        { "name": "InternalError" }
+      ],
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["filter", "trustedRecorders"],
+          "properties": {
+            "filter": { "type": "ref", "ref": "#receiptFilter" },
+            "trustedRecorders": {
+              "description": "Platform DIDs trusted by the caller. Trust follows the publishing repository, never a via field.",
+              "type": "array",
+              "maxLength": 64,
+              "items": { "type": "string", "format": "did" }
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "hasReceipts",
+            "totals",
+            "gifts",
+            "namedDonors",
+            "anonymousGifts",
+            "recipientOnlyTotals",
+            "recipientOnlyGifts",
+            "senderRecordedTotals",
+            "senderRecordedGifts",
+            "platforms",
+            "bothSides"
+          ],
+          "properties": {
+            "hasReceipts": {
+              "type": "boolean",
+              "description": "Whether the ledger has a matching receipt, before amount validation. Sender confirmations alone never populate a received ledger."
+            },
+            "totals": {
+              "type": "array",
+              "items": { "type": "ref", "ref": "#total" }
+            },
+            "gifts": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Headline gifts, including unpriced gifts and clean unlisted tokens."
+            },
+            "namedDonors": { "type": "integer", "minimum": 0 },
+            "anonymousGifts": { "type": "integer", "minimum": 0 },
+            "recipientOnlyTotals": {
+              "type": "array",
+              "items": { "type": "ref", "ref": "#total" }
+            },
+            "recipientOnlyGifts": { "type": "integer", "minimum": 0 },
+            "senderRecordedTotals": {
+              "type": "array",
+              "items": { "type": "ref", "ref": "#total" }
+            },
+            "senderRecordedGifts": { "type": "integer", "minimum": 0 },
+            "platforms": {
+              "type": "array",
+              "maxLength": 64,
+              "items": { "type": "string", "format": "did" },
+              "description": "Distinct trusted recorder DIDs represented in headline gifts."
+            },
+            "bothSides": {
+              "type": "boolean",
+              "description": "At least one headline gift is a matched sender and recipient pair."
+            }
+          }
+        }
+      }
+    },
+    "receiptFilter": {
+      "type": "object",
+      "description": "Supply exactly one field. to and from match the DID variant. for matches a full record URI with a DID authority, ignoring CID. by selects a publishing repository.",
+      "properties": {
+        "to": { "type": "string", "format": "did" },
+        "from": { "type": "string", "format": "did" },
+        "for": { "type": "string", "format": "at-uri" },
+        "by": { "type": "string", "format": "did" }
+      }
+    },
+    "total": {
+      "type": "object",
+      "description": "One clean currency or token ticker, including unlisted tokens. Amount is an exact positive decimal string. Totals sort by descending numeric value, then currency.",
+      "required": ["currency", "amount", "gifts"],
+      "properties": {
+        "currency": { "type": "string", "minLength": 2, "maxLength": 12 },
+        "amount": { "type": "string", "minLength": 1 },
+        "gifts": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

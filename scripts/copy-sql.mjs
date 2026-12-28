@@ -1,4 +1,4 @@
-import { copyFile, mkdir } from 'node:fs/promises'
+import { copyFile, mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -16,6 +16,11 @@ const copySql = async (sourcePath, destinationPath) => {
 
 const { feedFolders } = await discoverViewLexicons(repositoryRoot)
 await copySql('src/views/event-page.sql', 'dist/src/views/event-page.sql')
+for (const name of await readdir(join(repositoryRoot, 'src/queries'))) {
+  if (name.endsWith('.sql')) {
+    await copySql(join('src/queries', name), join('dist/src/queries', name))
+  }
+}
 for (const folder of feedFolders) {
   await copySql(
     folder.queryPath,

@@ -1,0 +1,109 @@
+{
+  "lexicon": 1,
+  "id": "org.hypercerts.view.getAccountStats",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Public counts for the requested accounts, once per DID in first occurrence order. Missing accounts have zero counts. Clients select the accounts; no membership check is performed.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["actors"],
+          "properties": {
+            "actors": {
+              "type": "array",
+              "minLength": 1,
+              "maxLength": 1001,
+              "items": { "type": "string", "format": "did", "maxLength": 256 }
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["accounts"],
+          "properties": {
+            "accounts": {
+              "type": "array",
+              "minLength": 1,
+              "maxLength": 1001,
+              "items": { "type": "ref", "ref": "#accountStats" }
+            }
+          }
+        }
+      },
+      "errors": [{ "name": "InvalidRequest" }, { "name": "InternalError" }]
+    },
+    "accountStats": {
+      "type": "object",
+      "description": "Endorsement counts are awards, including named endorsements. Badge award counts exclude only plain Endorsement awards. Received counts use the recipient's latest response to the current award CID.",
+      "required": [
+        "did",
+        "projects",
+        "activities",
+        "lists",
+        "evaluations",
+        "followers",
+        "following",
+        "endorsementsReceived",
+        "endorsementsHidden",
+        "endorsementsGiven",
+        "badgesAccepted",
+        "badgesUnanswered",
+        "badgesRejected",
+        "badgesAwarded",
+        "badgesIssued",
+        "badgesCreated"
+      ],
+      "properties": {
+        "did": { "type": "string", "format": "did", "maxLength": 256 },
+        "projects": { "type": "integer", "minimum": 0 },
+        "activities": { "type": "integer", "minimum": 0 },
+        "lists": { "type": "integer", "minimum": 0 },
+        "evaluations": { "type": "integer", "minimum": 0 },
+        "followers": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Distinct accounts following this account."
+        },
+        "following": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Distinct accounts and current projects followed."
+        },
+        "endorsementsReceived": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Accepted and unanswered endorsements."
+        },
+        "endorsementsHidden": { "type": "integer", "minimum": 0 },
+        "endorsementsGiven": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Endorsements published, regardless of response."
+        },
+        "badgesAccepted": { "type": "integer", "minimum": 0 },
+        "badgesUnanswered": { "type": "integer", "minimum": 0 },
+        "badgesRejected": { "type": "integer", "minimum": 0 },
+        "badgesAwarded": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Badge awards published, regardless of response."
+        },
+        "badgesIssued": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "All badge definitions published."
+        },
+        "badgesCreated": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Definitions published other than plain Endorsement definitions."
+        }
+      }
+    }
+  }
+}

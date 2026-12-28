@@ -12,10 +12,16 @@ export const registerViewDescribeViews = (
   router: LexRouter,
   registry: ViewFeedRegistry,
   logger: Logger,
+  procedures?: string[],
 ): void => {
   router.add(describeViews, () => {
     try {
-      return { body: $output.schema.parse(registry.describeViews()) }
+      return {
+        body: $output.schema.parse({
+          ...registry.describeViews(),
+          ...(procedures && { procedures }),
+        }),
+      }
     } catch (cause) {
       if (cause instanceof LexServerError) throw cause
       logger.error({ err: cause }, 'view description generation failed')

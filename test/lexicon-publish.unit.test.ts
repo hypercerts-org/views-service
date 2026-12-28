@@ -228,8 +228,11 @@ describe('view Lexicon publisher', () => {
       'org.hypercerts.view.defs',
       'org.hypercerts.view.describeViews',
       'org.hypercerts.view.followingActivity',
+      'org.hypercerts.view.getAccountStats',
       'org.hypercerts.view.getFeed',
       'org.hypercerts.view.getFeedSkeleton',
+      'org.hypercerts.view.getFundingSummary',
+      'org.hypercerts.view.getPortfolio',
     ])
   })
 

@@ -702,6 +702,35 @@ const validateBody = (schema, label, body) => {
   }
 }
 
+const assertPublicQueries = async (baseUrl) => {
+  const actors = [viewer, targetDid]
+  for (const [name, input] of [
+    ['getAccountStats', { actors }],
+    ['getFundingSummary', { filter: { to: viewer }, trustedRecorders: [] }],
+    ['getPortfolio', { actors, trustedRecorders: [], limit: 1 }],
+  ]) {
+    const schema = await loadSchema(
+      `./dist/src/lexicons/org/hypercerts/view/${name}.js`,
+    )
+    const { status, body } = await callHttp(
+      baseUrl,
+      name,
+      'POST',
+      `/xrpc/org.hypercerts.view.${name}`,
+      input,
+    )
+    assert(status === 200, `${name} must return 200 without a viewer`)
+    validateBody(schema, name, body)
+    if (name === 'getAccountStats') {
+      assert(
+        body.accounts.length === actors.length &&
+          actors.every((did) => body.accounts.some((row) => row.did === did)),
+        'getAccountStats must cover every requested account',
+      )
+    }
+  }
+}
+
 const assertDescribeViews = async (baseUrl, describeSchema) => {
   const describe = await callHttp(
     baseUrl,
@@ -711,6 +740,15 @@ const assertDescribeViews = async (baseUrl, describeSchema) => {
   )
   assert(describe.status === 200, 'describeViews must return 200')
   validateBody(describeSchema, 'describeViews', describe.body)
+  assert(
+    JSON.stringify(describe.body.procedures) ===
+      JSON.stringify(
+        ['getAccountStats', 'getFundingSummary', 'getPortfolio'].map(
+          (name) => `org.hypercerts.view.${name}`,
+        ),
+      ),
+    'describeViews must list the additional typed procedures separately',
+  )
   assert(
     Array.isArray(describe.body.views) &&
       describe.body.views.map((view) => view.id).join(',') ===
@@ -1819,6 +1857,7 @@ const main = async () => {
     )
 
     await assertDescribeViews(server.baseUrl, describeSchema)
+    await assertPublicQueries(server.baseUrl)
 
     const certifiedParams = {
       $type: certifiedParamsType,
