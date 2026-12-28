@@ -38,7 +38,9 @@ type ViewProcedureOutputParser<Output> = (
   output: Output,
 ) => InferMethodOutputBody<ViewProcedure>
 
-const rejectUnverifiedAuthorization: OptionalServiceAuth = ({ request }) => {
+export const rejectUnverifiedAuthorization: OptionalServiceAuth = ({
+  request,
+}) => {
   if (request.headers.get('authorization') === null) {
     return Promise.resolve(undefined)
   }
@@ -62,6 +64,38 @@ interface RegisterViewProcedureOptions<Output> {
   readonly errorLog: string
 }
 
+/** Keep database and response validation failures inside the XRPC boundary. */
+export async function executeView<T>(
+  logger: Logger,
+  errorLog: string,
+  execute: () => Promise<T>,
+): Promise<{ body: T }> {
+  try {
+    return { body: await execute() }
+  } catch (cause) {
+    if (cause instanceof FeedError) {
+      throw new LexServerError(
+        cause.status,
+        { error: cause.code, message: cause.message },
+        undefined,
+        { cause },
+      )
+    }
+
+    logger.error({ err: cause }, errorLog)
+    throw new LexServerError(
+      500,
+      {
+        error: FeedErrorCode.InternalError,
+        message:
+          'View generation failed because of an internal service error; retry the request, then contact the operator if it continues.',
+      },
+      undefined,
+      { cause },
+    )
+  }
+}
+
 /**
  * Registers a view procedure with shared optional service auth, request
  * resolution, optional output validation, and stable error translation.
@@ -80,41 +114,17 @@ export const registerViewProcedure = <Output>({
   const handler: LexRouterMethodHandler<
     ViewProcedure,
     ServiceAuthCredentials | undefined
-  > = async ({ input, credentials }) => {
-    try {
+  > = ({ input, credentials }) =>
+    executeView(logger, errorLog, async () => {
       const resolved = resolveViewFeedRequest(input.body, {
         registry,
         ...(credentials === undefined ? {} : { credentials }),
       })
       const output = await execute(resolved)
-      const body =
-        parseOutput === undefined
-          ? outputSchema.parse(output)
-          : parseOutput(output)
-      return { body }
-    } catch (cause) {
-      if (cause instanceof FeedError) {
-        throw new LexServerError(
-          cause.status,
-          { error: cause.code, message: cause.message },
-          undefined,
-          { cause },
-        )
-      }
-
-      logger.error({ err: cause }, errorLog)
-      throw new LexServerError(
-        500,
-        {
-          error: FeedErrorCode.InternalError,
-          message:
-            'Feed generation failed because of an internal service error; retry the request, then contact the operator if it continues.',
-        },
-        undefined,
-        { cause },
-      )
-    }
-  }
+      return parseOutput === undefined
+        ? outputSchema.parse(output)
+        : parseOutput(output)
+    })
 
   router.add(method, {
     auth: auth ?? rejectUnverifiedAuthorization,

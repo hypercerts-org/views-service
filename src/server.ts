@@ -12,6 +12,9 @@ import {
   listenMetricsServer,
 } from './metrics-server.js'
 import { Metrics } from './metrics.js'
+import { getAccountStats } from './queries/account-stats.js'
+import { getFundingSummary } from './queries/funding-summary.js'
+import { getPortfolio } from './queries/portfolio.js'
 import { PostgresViewActorReader } from './views/actor-reader.js'
 import { PostgresViewRecordReader } from './views/record-reader.js'
 import { createRegisteredViewRegistry } from './views/registered.js'
@@ -46,6 +49,11 @@ const app = createApp(
       registry: viewRegistry,
       skeleton: viewSkeleton,
       hydrated: viewHydrated,
+      queries: {
+        getAccountStats: (input) => getAccountStats(database, input),
+        getFundingSummary: (input) => getFundingSummary(database, input),
+        getPortfolio: (input) => getPortfolio(database, input),
+      },
     },
   },
   metrics,

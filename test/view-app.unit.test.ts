@@ -150,6 +150,7 @@ const buildViewApp = (
     readonly actors?: ViewActorReader
     readonly records?: ViewRecordReader
     readonly metrics?: Metrics
+    readonly queries?: AppViewServices['queries']
   } = {},
 ) => {
   const database = new FakeViewQueryExecutor<CertifiedNetworkViewQueryRow>(
@@ -164,6 +165,7 @@ const buildViewApp = (
     registry,
     skeleton: new ViewFeedSkeletonService(),
     hydrated: new ViewHydratedFeedService(actors, records, imageUrls),
+    ...(options.queries && { queries: options.queries }),
   }
   const app = createApp(
     compatibleDatabase,
@@ -241,6 +243,97 @@ const credentialsFor = (
 })
 
 const imageUrls = DEFAULT_VIEW_IMAGE_URLS
+
+describe('typed public queries', () => {
+  const methods = ['getAccountStats', 'getFundingSummary', 'getPortfolio']
+  const url = (name: string) =>
+    `http://localhost/xrpc/org.hypercerts.view.${name}`
+  const queries = () => ({
+    getAccountStats: vi.fn(() => Promise.resolve({ accounts: [] })),
+    getFundingSummary: vi.fn(() => Promise.resolve({})),
+    getPortfolio: vi.fn(() => Promise.resolve({})),
+  })
+
+  it('advertises direct procedures separately from paginated event feeds', async () => {
+    const readers = queries()
+    const { app, registry } = buildViewApp({ queries: readers })
+    const response = await app.fetch(new Request(describePath))
+    await expect(response.json()).resolves.toEqual({
+      ...registry.describeViews(),
+      procedures: methods.map((name) => `org.hypercerts.view.${name}`),
+    })
+    for (const reader of Object.values(readers))
+      expect(reader).not.toHaveBeenCalled()
+  })
+
+  it.each(methods)(
+    'enforces HTTP limits, schema and CORS on %s',
+    async (name) => {
+      const readers = queries()
+      const { app } = buildViewApp({ queries: readers })
+      const path = url(name)
+      const get = await app.fetch(new Request(path))
+      expect(get.status).toBe(405)
+      expect(get.headers.get('allow')).toBe('POST')
+      const preflight = await app.fetch(
+        new Request(path, {
+          method: 'OPTIONS',
+          headers: { 'access-control-request-method': 'POST' },
+        }),
+      )
+      expect(preflight.headers.get('access-control-allow-methods')).toContain(
+        'POST',
+      )
+      expect((await app.fetch(post(path, 'x'.repeat(65_537)))).status).toBe(413)
+      const invalid = await app.fetch(post(path, '{}'))
+      expect(invalid.status).toBe(400)
+      await expectErrorResponse(invalid, 'InvalidRequest')
+      for (const reader of Object.values(readers))
+        expect(reader).not.toHaveBeenCalled()
+    },
+  )
+
+  it('rejects invalid credentials even on a public query, without invoking the reader', async () => {
+    const readers = queries()
+    const { app } = buildViewApp({
+      queries: readers,
+      auth: authRejectingBearer(),
+    })
+    const res = await app.fetch(
+      post(url('getAccountStats'), JSON.stringify({ actors: [actorDid] }), {
+        authorization: 'Bearer invalid',
+      }),
+    )
+    expect(res.status).toBe(401)
+    expect(readers.getAccountStats).not.toHaveBeenCalled()
+  })
+
+  it('validates output and translates reader errors without returning database details', async () => {
+    const readers = {
+      ...queries(),
+      getAccountStats: vi
+        .fn<() => Promise<unknown>>()
+        .mockResolvedValueOnce({ accounts: [{ did: 'malformed' }] })
+        .mockRejectedValueOnce(new Error('private database details'))
+        .mockRejectedValueOnce(
+          new FeedError(FeedErrorCode.InvalidRequest, 'Invalid scope'),
+        ),
+    }
+    const { app } = buildViewApp({ queries: readers })
+    const read = () =>
+      app.fetch(
+        post(url('getAccountStats'), JSON.stringify({ actors: [actorDid] })),
+      )
+    for (let i = 0; i < 2; i++) {
+      const error = await read()
+      expect(error.status).toBe(500)
+      expect(await error.text()).not.toContain('private database details')
+    }
+    const invalid = await read()
+    expect(invalid.status).toBe(400)
+    await expectErrorResponse(invalid, 'InvalidRequest', 'Invalid scope')
+  })
+})
 
 describe('view HTTP routes', () => {
   it('serves public describeViews without authentication or feed queries', async () => {
@@ -1163,6 +1256,9 @@ describe('operational HTTP routes', () => {
         '/xrpc/org.hypercerts.view.getFeedSkeleton',
         '/xrpc/org.hypercerts.view.getFeed',
         '/xrpc/org.hypercerts.view.describeViews',
+        '/xrpc/org.hypercerts.view.getAccountStats',
+        '/xrpc/org.hypercerts.view.getFundingSummary',
+        '/xrpc/org.hypercerts.view.getPortfolio',
       ],
     })
     expect(await metrics.registry.metrics()).toContain('route="root"')

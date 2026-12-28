@@ -6,6 +6,11 @@ import type { Logger } from 'pino'
 import { registerViewDescribeViews } from './api/view-describe-views.js'
 import { registerViewGetFeedSkeleton } from './api/view-get-feed-skeleton.js'
 import { registerViewGetFeed } from './api/view-get-feed.js'
+import {
+  queryRoutes,
+  registerViewQueries,
+  type ViewQueries,
+} from './api/view-queries.js'
 import type { OptionalServiceAuth } from './auth/service-auth.js'
 import type { DatabaseCompatibilityChecker } from './database.js'
 import { FeedErrorCode } from './feed/errors.js'
@@ -35,6 +40,7 @@ const XRPC_ROUTES = [
     label: 'view_describe_views',
     method: 'GET',
   },
+  ...queryRoutes,
 ] as const
 
 type XrpcRoute = (typeof XRPC_ROUTES)[number]
@@ -428,6 +434,7 @@ export interface AppViewServices {
   readonly registry: ViewFeedRegistry
   readonly skeleton: ViewFeedSkeletonReader
   readonly hydrated: ViewFeedReader
+  readonly queries?: ViewQueries
 }
 
 /** Public feed services registered at the HTTP composition boundary. */
@@ -468,7 +475,14 @@ export const createApp = (
       logger,
       auth,
     )
-    registerViewDescribeViews(router, services.views.registry, logger)
+    const { queries } = services.views
+    if (queries) registerViewQueries(router, queries, logger, auth)
+    registerViewDescribeViews(
+      router,
+      services.views.registry,
+      logger,
+      queries && queryRoutes.map(({ nsid }) => nsid),
+    )
   }
 
   const fetch: FetchHandler = async (request) => {

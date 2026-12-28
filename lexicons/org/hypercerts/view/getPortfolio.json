@@ -1,0 +1,129 @@
+{
+  "lexicon": 1,
+  "id": "org.hypercerts.view.getPortfolio",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Public projects created or funded by the supplied accounts. Each project appears once, newest creation first, then descending record key and URI. The caller determines group membership and trusted funding recorders.",
+      "errors": [
+        { "name": "InvalidRequest" },
+        { "name": "AuthenticationRequired" },
+        { "name": "InvalidCursor" },
+        { "name": "InternalError" }
+      ],
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["actors", "trustedRecorders"],
+          "properties": {
+            "actors": {
+              "description": "The primary account first, followed by any groups.",
+              "type": "array",
+              "minLength": 1,
+              "maxLength": 1001,
+              "items": { "type": "string", "format": "did" }
+            },
+            "trustedRecorders": {
+              "description": "Platforms allowed to attest funding by any actor. Each sender can also attest its own funding.",
+              "type": "array",
+              "maxLength": 64,
+              "items": { "type": "string", "format": "did" }
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Defaults to 100."
+            },
+            "cursor": { "type": "string", "minLength": 1, "maxLength": 4096 }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["projects"],
+          "properties": {
+            "projects": {
+              "type": "array",
+              "maxLength": 100,
+              "items": { "type": "ref", "ref": "#project" }
+            },
+            "cursor": { "type": "string", "maxLength": 4096 }
+          }
+        }
+      }
+    },
+    "project": {
+      "type": "object",
+      "required": ["uri", "did", "created", "funded"],
+      "properties": {
+        "uri": { "type": "string", "format": "at-uri" },
+        "did": { "type": "string", "format": "did" },
+        "displayName": {
+          "type": "string",
+          "description": "Owner's profile name or legal name."
+        },
+        "isOrganization": {
+          "type": "boolean",
+          "description": "Omitted when the owner has neither a profile nor an organization record."
+        },
+        "created": { "type": "ref", "ref": "#scope" },
+        "funded": { "type": "ref", "ref": "#scope" },
+        "title": { "type": "string", "maxLength": 800 },
+        "shortDescription": { "type": "string", "maxLength": 3000 },
+        "createdAt": { "type": "string", "format": "datetime" },
+        "startDate": {
+          "type": "string",
+          "format": "datetime",
+          "description": "Earliest activity date, using creation for activities without either endpoint."
+        },
+        "endDate": {
+          "type": "string",
+          "format": "datetime",
+          "description": "Latest activity date, using creation for activities without either endpoint."
+        },
+        "avatar": {
+          "type": "union",
+          "refs": ["org.hypercerts.defs#uri", "org.hypercerts.defs#smallImage"]
+        },
+        "banner": {
+          "type": "union",
+          "refs": ["org.hypercerts.defs#uri", "org.hypercerts.defs#largeImage"]
+        },
+        "location": { "type": "ref", "ref": "#location" }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "required": ["personal", "group"],
+      "properties": {
+        "personal": {
+          "type": "boolean",
+          "description": "The first actor has this role."
+        },
+        "group": {
+          "type": "boolean",
+          "description": "At least one other actor has this role."
+        }
+      }
+    },
+    "location": {
+      "type": "object",
+      "required": ["did", "name"],
+      "properties": {
+        "did": {
+          "type": "string",
+          "format": "did",
+          "description": "Repository holding this location and any blob."
+        },
+        "name": { "type": "string", "maxLength": 1000 },
+        "locationType": { "type": "string", "maxLength": 20 },
+        "value": { "type": "string", "maxLength": 10000 },
+        "blobCid": { "type": "string", "format": "cid" }
+      }
+    }
+  }
+}

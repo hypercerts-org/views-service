@@ -1,14 +1,17 @@
 # API reference
 
-The Hypercerts Views Service serves three XRPC procedures:
+The Hypercerts Views Service exposes these XRPC endpoints:
 
 ```text
 POST /xrpc/org.hypercerts.view.getFeedSkeleton
 POST /xrpc/org.hypercerts.view.getFeed
+POST /xrpc/org.hypercerts.view.getAccountStats
+POST /xrpc/org.hypercerts.view.getPortfolio
+POST /xrpc/org.hypercerts.view.getFundingSummary
 GET  /xrpc/org.hypercerts.view.describeViews
 ```
 
-`getFeed` and `getFeedSkeleton` are POST procedures with optional AT Protocol service authentication. `describeViews` is a public GET query with no authentication, no input, and no feed data query. Operational endpoints (`/`, `/health`, `/ready`, `/.well-known/did.json`) are documented in [operations.md](operations.md).
+All POST procedures accept optional AT Protocol service authentication. `describeViews` is a public GET query with no authentication, no input, and no feed data query. Operational endpoints (`/`, `/health`, `/ready`, `/.well-known/did.json`) are documented in [operations.md](operations.md).
 
 The procedure and JSON-body design is intentional. A Lexicon query cannot have an input body, and Lexicon's HTTP query-parameter `params` type cannot contain references, nested objects, or the open union needed for different feed algorithms to define different parameter shapes. Procedures can have both URL parameters and a body, but splitting `feedId`, `limit`, and `cursor` into the URL while putting algorithm-specific values in the body would make one feed request harder to construct and understand. Keeping the complete request in one JSON body conforms to the Lexicon specification and gives generated clients one coherent input object. It differs only from the style guide's usual `limit` and `cursor` convention for query endpoints. This transport shape is part of the public contract and should be settled before clients adopt it, because moving fields between the body and URL later would be a breaking change.
 
@@ -16,10 +19,10 @@ The former legacy `org.hypercerts.feed.getFeed` and `org.hypercerts.feed.getFeed
 
 ## Service authentication (optional)
 
-Both view POST procedures accept an optional AT Protocol service-auth `Authorization: Bearer <service-auth-jwt>` header:
+Each POST procedure accepts an optional AT Protocol service-auth `Authorization: Bearer <service-auth-jwt>` header:
 
 - `aud` must be the bare `SERVICE_DID` configured on the service. Other audiences return `401 AuthenticationRequired` with `Invalid audience`.
-- `lxm` must be the exact endpoint NSID: `org.hypercerts.view.getFeed` or `org.hypercerts.view.getFeedSkeleton`.
+- `lxm` must be the exact endpoint NSID, for example `org.hypercerts.view.getAccountStats`.
 - The signature and issuer's `#atproto` signing key are verified against the issuer's DID document. DID documents are resolved over bounded HTTPS-only requests with direct public-address pinning; `did:web` redirects and private, loopback, link-local, reserved, and special-use destinations are rejected.
 - `jti` must be a signed, non-empty string no larger than 256 UTF-8 bytes, and is checked after signature, audience, expiry, and exact endpoint verification.
 
@@ -29,7 +32,25 @@ Each verified issuer-and-`jti` pair is accepted once. A token is consumed before
 
 **Accepted pre-launch risk:** Eight verified issuers can each consume 512 live entries and fill the 4,096-entry process-wide store. While it is full, fresh valid tokens from unrelated issuers receive HTTP 503 until entries expire. The per-issuer cap does not prevent this cross-issuer denial of authenticated requests. Keep one-use tokens and fail-closed behavior for now; revisit capacity and abuse controls before relying on authenticated feed availability.
 
-With a verified token the verified issuer is the viewer. View callers may omit `viewerDid`; a supplied `viewerDid` must exactly match the token issuer or the request returns `400 InvalidRequest`.
+For feed reads the verified issuer is the viewer. Feed callers may omit `viewerDid`; a supplied `viewerDid` must exactly match the token issuer or the request returns `400 InvalidRequest`.
+
+## Public account, project and funding queries
+
+`describeViews` exposes these method NSIDs separately in `procedures`. Older servers may omit this field. Call each method directly with JSON within the 64 KiB body limit. No `feedId`, viewer or feed-specific `$type` is required. Invalid bearer tokens are still rejected.
+
+The caller supplies the account scope. These procedures query public records only. They neither establish membership nor authorize edits. For funding, supply the platform DIDs your application trusts in `trustedRecorders`. That list is a policy input and does not attest to an issuer's identity.
+
+### `getAccountStats`
+
+Send `{ "actors": ["did:web:example.org"] }` with 1 to 1,001 DIDs. `accounts` returns one row per distinct DID in request order, including zeros. Fields cover authored projects, activities, lists, evaluations, followers, following (accounts and projects), endorsements received, hidden and given, badges accepted, unanswered, rejected and awarded, and definitions issued and created. A named endorsement can also be a badge. Recipient responses apply to the exact award CID. Combine only the figures appropriate to the caller's scope.
+
+### `getPortfolio`
+
+Send `{ "actors": ["did:web:example.org"], "trustedRecorders": [], "limit": 100 }`. The first actor is the primary account, followed by up to 1,000 groups. `projects` contains each created or funded project once. `created` and `funded` each carry `personal` and `group` flags. A receipt can fund a project directly or through an activity it contains. The sender or a trusted platform must have recorded the receipt. The response includes owner, location and activity period data for display. Results sort newest first by creation time, then descending record key and URI. Pass the optional `cursor` back with the same scope and trust policy. The default and maximum page size is 100.
+
+### `getFundingSummary`
+
+Send `{ "filter": { "to": "did:web:example.org" }, "trustedRecorders": [] }`. Use exactly one of `to`, `from`, `by` (recorder DID) or `for` (full record AT-URI). Both funding-aware procedures accept up to 64 recorder DIDs. For `to` and `for`, headline totals include platform receipts and one-to-one matches of recipient and sender receipts. For `from`, only platform receipts enter the headline. `by` counts the recorder's receipts. `recipientOnlyTotals` and `senderRecordedTotals` keep self-reports separate. Each currency entry includes an exact decimal string and a gift count. The response also counts named donors and anonymous gifts and identifies platform recorders and both-sided confirmations. `hasReceipts` includes ledger entries without a displayable amount.
 
 ## Registered feeds
 

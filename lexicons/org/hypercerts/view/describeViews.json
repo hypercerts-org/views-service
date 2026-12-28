@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Lists the view feeds registered by this service in registration order. Public: requires no authentication and reads no feed data.",
+      "description": "Lists registered feeds and additional typed view procedures. Public: requires no authentication and reads no feed data.",
       "errors": [
         {
           "name": "InternalError",
@@ -24,6 +24,11 @@
                 "ref": "#viewInfo"
               },
               "description": "Registered view feeds in registration order."
+            },
+            "procedures": {
+              "type": "array",
+              "items": { "type": "string", "format": "nsid" },
+              "description": "Additional view procedures called directly by NSID. Each has its own input and output Lexicon."
             }
           }
         }
