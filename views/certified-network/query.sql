@@ -54,6 +54,8 @@ base_authors AS (
 ),
 -- This rule is shared by evaluator scope expansion and visible award events.
 -- NOT MATERIALIZED lets PostgreSQL push each consumer's DID/URI filters into it.
+-- OFFSET 0 on the JSON projections below prevents PostgreSQL from inlining
+-- validation and TEXT-to-jsonb conversion once per field reference.
 valid_endorsement_awards AS NOT MATERIALIZED (
   SELECT
     award.*,
@@ -67,6 +69,7 @@ valid_endorsement_awards AS NOT MATERIALIZED (
         THEN award.record::jsonb
       ELSE NULL::jsonb
     END AS value
+    OFFSET 0
   ) AS award_json
   JOIN happyview_records AS definition
     -- A valid strong reference carries a URI and a present, bounded non-empty
@@ -85,6 +88,7 @@ valid_endorsement_awards AS NOT MATERIALIZED (
         THEN definition.record::jsonb
       ELSE NULL::jsonb
     END AS value
+    OFFSET 0
   ) AS definition_json
   WHERE award.collection = timestamp_pattern.award_nsid
     AND definition_json.value->>'badgeType' = 'endorsement'
@@ -126,6 +130,7 @@ valid_endorsement_awards AS NOT MATERIALIZED (
               THEN response.record::jsonb
             ELSE NULL::jsonb
           END AS value
+          OFFSET 0
         ) AS response_json
         CROSS JOIN LATERAL (
           SELECT CASE
@@ -281,6 +286,8 @@ project_pairs AS (
         THEN collection_record.record::jsonb
       ELSE NULL::jsonb
     END AS value
+    -- Reuse the decoded collection for its items and timestamp.
+    OFFSET 0
   ) AS collection_json
   CROSS JOIN LATERAL (
     SELECT CASE
@@ -344,6 +351,7 @@ project_pairs AS (
         THEN activity.record::jsonb
       ELSE NULL::jsonb
     END AS value
+    OFFSET 0
   ) AS activity_json
   CROSS JOIN LATERAL (
     SELECT CASE
