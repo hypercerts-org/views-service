@@ -69,6 +69,9 @@ describe('ViewFeedRegistry', () => {
 
     expect(registry.feeds.map((feed) => feed.id)).toEqual([
       'certified-network',
+      'certified-profile',
+      'certified-timeline',
+      'certified-workspace',
       'following-activity',
     ])
     expect(registry.has('certified-network')).toBe(true)
@@ -122,6 +125,56 @@ describe('ViewFeedRegistry', () => {
             'org.hypercerts.view.defs#updateRecordView',
           ],
         },
+        expect.objectContaining({
+          id: 'certified-profile',
+          requiresViewer: false,
+          paramsType: 'org.hypercerts.view.certifiedProfile#profileParams',
+        }),
+        expect.objectContaining({
+          id: 'certified-timeline',
+          requiresViewer: false,
+          paramsType: 'org.hypercerts.view.certifiedTimeline#timelineParams',
+        }),
+        {
+          id: 'certified-workspace',
+          description:
+            'Public actions authored by one or more accounts, newest first.',
+          requiresViewer: false,
+          kinds: [
+            'activity',
+            'project',
+            'list',
+            'update',
+            'comment',
+            'attachment',
+            'like',
+            'repost',
+            'endorsement',
+            'badge',
+            'evaluation',
+            'measurement',
+            'account-follow',
+            'project-follow',
+          ],
+          params: [
+            {
+              name: 'actors',
+              description: 'One to 1001 distinct public author DIDs.',
+            },
+            {
+              name: 'kinds',
+              description:
+                'Actions to include before pagination. Empty selects all.',
+            },
+          ],
+          paramsType: 'org.hypercerts.view.certifiedWorkspace#workspaceParams',
+          recordTypes: [
+            'org.hypercerts.view.defs#recordViewBasic',
+            'org.hypercerts.view.defs#activityRecordView',
+            'org.hypercerts.view.defs#collectionRecordView',
+            'org.hypercerts.view.certifiedWorkspace#actionRecordView',
+          ],
+        },
         {
           id: 'following-activity',
           description:
@@ -168,6 +221,10 @@ describe('ViewFeedRegistry', () => {
       [
         'org.hypercerts.view.certifiedNetwork',
         readLexicon('views/certified-network/lexicon.json'),
+      ],
+      [
+        'org.hypercerts.view.certifiedWorkspace',
+        readLexicon('views/certified-workspace/lexicon.json'),
       ],
       [
         'org.hypercerts.view.followingActivity',

@@ -216,12 +216,15 @@ const networkRecord = (
 })
 
 describe('view Lexicon publisher', () => {
-  it('collects only the six org.hypercerts.view.* Lexicons in this repo', async () => {
+  it('collects only the org.hypercerts.view.* Lexicons in this repo', async () => {
     const root = fileURLToPath(new URL('..', import.meta.url))
     const owned = await collectOwnedLexicons(root)
 
     expect(owned.map((lexicon) => lexicon.id)).toEqual([
       'org.hypercerts.view.certifiedNetwork',
+      'org.hypercerts.view.certifiedProfile',
+      'org.hypercerts.view.certifiedTimeline',
+      'org.hypercerts.view.certifiedWorkspace',
       'org.hypercerts.view.defs',
       'org.hypercerts.view.describeViews',
       'org.hypercerts.view.followingActivity',

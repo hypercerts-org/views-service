@@ -37,6 +37,9 @@ The registered feed ids are exact strings:
 
 ```text
 certified-network
+certified-profile
+certified-timeline
+certified-workspace
 following-activity
 ```
 
@@ -57,10 +60,10 @@ Both POST procedures accept the same top-level wrapper:
 ```
 
 - `feedId` selects a registered feed. Unknown and retired ids return `UnsupportedFeed`.
-- `viewerDid` is top-level. Anonymous viewer-scoped requests must provide a syntactically valid DID; malformed or missing `viewerDid` values return `400 InvalidRequest`. A valid service-auth bearer token makes the verified issuer the viewer; `viewerDid` may then be omitted, but a supplied value must exactly match the issuer or the request returns `400 InvalidRequest`. Both registered feeds currently require a viewer.
+- `viewerDid` is top-level. Anonymous viewer-scoped requests must provide a syntactically valid DID; malformed or missing `viewerDid` values return `400 InvalidRequest`. A valid service-auth bearer token makes the verified issuer the viewer; `viewerDid` may then be omitted, but a supplied value must exactly match the issuer or the request returns `400 InvalidRequest`. `certified-network` and `following-activity` require a viewer.
 - Present authorization is always verified. Malformed, expired, not-yet-valid, wrong-audience, wrong-endpoint, unresolved-issuer, incorrectly signed, or replayed tokens return `401 AuthenticationRequired` and never fall back to anonymous access. Replay state is the shared process-local `jti` map described above.
-- Both registered feeds require `params` as a JSON object carrying the selected feed's feed-owned `$type` and only that feed's accepted fields. Missing or mismatched `$type`, unknown fields, missing required nested fields, non-object `organizationQuality`, and malformed request shapes return `400 InvalidRequest`. When the `params` object omits `$type`, the `400 InvalidRequest` message names the selected `feedId`, its expected `params.$type`, and its accepted params fields. Accepted-field parser failures—including wrong-typed accepted fields (for example `kinds: "cert"`, `trustedEvaluators: "did:..."`, `organizationQuality.allowed: "high-quality"`, or `organizationQuality.includeUnrated: "yes"`), unsupported values, invalid `actorDid`, and exceeded deduped caps—return `422 InvalidRequest`. Feed parameter parsers run before the generated lexicon check, so clients should rely on `InvalidRequest` plus the actionable message rather than the exact 400/422 split.
-- `limit` defaults to 20. The generated input schema requires an integer from 1 through 100 (non-integer, below 1, or above 100 returns `400 InvalidRequest`), and the feed limit resolver rejects 51 through 100 with `422 InvalidRequest`. `cursor` is an opaque, feed-scoped string returned by a previous page.
+- Each feed requires `params` as a JSON object carrying the selected feed's `$type` and only its accepted fields. Missing or mismatched `$type`, unknown fields, missing required nested fields, non-object `organizationQuality`, and malformed request shapes return `400 InvalidRequest`. When the `params` object omits `$type`, the `400 InvalidRequest` message names the selected `feedId`, its expected `params.$type`, and its accepted params fields. Accepted-field parser failures—including wrong-typed accepted fields (for example `kinds: "cert"`, `trustedEvaluators: "did:..."`, `organizationQuality.allowed: "high-quality"`, or `organizationQuality.includeUnrated: "yes"`), unsupported values, invalid `actorDid`, and exceeded deduped caps—return `422 InvalidRequest`. Feed parameter parsers run before the generated lexicon check, so clients should rely on `InvalidRequest` plus the actionable message rather than the exact 400/422 split.
+- `limit` defaults to 25 for `certified-workspace` and 20 otherwise. The generated input schema requires an integer from 1 through 100 (non-integer, below 1, or above 100 returns `400 InvalidRequest`), and the feed limit resolver rejects 51 through 100 with `422 InvalidRequest`. `cursor` is an opaque, feed-scoped string returned by a previous page.
 - `org.hypercerts.view.certifiedNetwork#networkParams` accepts:
   - `kinds`: optional array of `cert`, `collection`, `project-with-cert`, `evaluation`, `measurement`, `endorsement`, or `update`. Omitted or empty means all supported kinds. Values are deduplicated before enforcing a maximum of 16 unique kinds (the current feed has seven).
   - `trustedEvaluators`: optional array of evaluator DIDs, deduplicated before enforcing a maximum of 64 unique DIDs.
@@ -98,6 +101,54 @@ endorsement
 ```
 
 Project and activity records are combined before kind filtering and pagination. After a collection is returned as `project-with-cert`, its paired activity cannot appear on a later page. A collection's `items[].itemIdentifier` must be a valid strong reference (URI plus a present, non-empty CID string of at most 512 characters), but it matches its activity by URI only: an activity edited after the item was written still pairs. The `project-with-cert` subject ref uses the current activity CID. Attachments appear as `update` only when their JSON `contentType` is `"update"`.
+
+### Public events
+
+```json
+{
+  "feedId": "certified-profile",
+  "params": {
+    "$type": "org.hypercerts.view.certifiedProfile#profileParams",
+    "actorDid": "did:web:example.org"
+  }
+}
+```
+
+`certified-profile` includes authored projects, activities and updates, awards and endorsements given and received, account follows in both directions, project follows and funding. An authored update can name another account's project. The project owner's profile does not inherit the author's post.
+
+```json
+{
+  "feedId": "certified-timeline",
+  "params": {
+    "$type": "org.hypercerts.view.certifiedTimeline#timelineParams",
+    "subject": "at://did:web:example.org/org.hypercerts.collection/abc"
+  },
+  "limit": 10
+}
+```
+
+Use a project or activity AT-URI. Projects include creation, member activities and events on either. An activity shows events about it. Both include updates, other attachments, evaluations, measurements, eligible awards and trusted receipts. Comments belong to their parent threads. A multi-subject record appears once, preferring a direct match.
+
+Both feeds are public. Use `describeViews` for supported `kinds`; omitting the filter selects all. `params.trustedRecorders` accepts up to 64 distinct platform DIDs. Received gifts require a listed author. Profiles may also show their own recorded or given gifts. The caller supplies its trust policy. With a viewer, `params.includeEngagement: true` requests the same optional `engagement[]` as `certified-network`. Join `records[]` by URI. `org.hypercerts.view.defs#eventRecordView` carries display fields for the record's collection; `recordViewBasic` is the fallback.
+
+Follows, outbound awards and endorsements, and gifts group by kind and UTC day, additionally by badge definition or funded timeline subject where applicable. Groups of two or more occupy one slot at the newest member's position, including when another event intervenes. `groupView.summary.uri` identifies that member, `context` the definition or subject, and `count` on the group covers all members. `summary.donors`, `targetCount` and `totals` (decimal strings per currency) cover the full gift group before display refs are capped. Daily groups omit `anchor`. Continue with the returned cursor and the same scope and filters.
+
+### `certified-workspace`
+
+```json
+{
+  "feedId": "certified-workspace",
+  "params": {
+    "$type": "org.hypercerts.view.certifiedWorkspace#workspaceParams",
+    "actors": ["did:web:example.org"]
+  },
+  "limit": 25
+}
+```
+
+This is a public authorship query. The caller chooses 1 to 1001 distinct `actors` (the account plus up to 1000 group memberships) within the 64 KiB request limit and owns all access checks for its private workspace. This service does not discover memberships. A `viewerDid` is optional and never grants access. Omitted or empty `kinds` selects all supported actions (see `describeViews`). Filtering precedes pagination. Use the same author set and kinds for subsequent pages.
+
+Rows are ungrouped. Activity creation and updates on activities are separate actions. `subject` names the recipient or target, `context` the badge definition or a parent of an attachment. `records` includes `org.hypercerts.view.certifiedWorkspace#actionRecordView` for compact attachment, award, badge definition and measurement details; shared record views cover activities, projects and fallback references. The feed represents current authored actions, including awards issued, not a recipient's acceptance of them.
 
 ### `following-activity`
 
@@ -164,7 +215,7 @@ Each view feed owns one parameterized selection statement in `views/<feed>/query
 
 - Rows are flat `itemView` or anchored `groupView` values with refs only (`accountRef`/`recordRef`). An `itemView` carries `uri`, `kind`, `actor` (`accountRef`), `sortAt`, and optional `cid`, `subject`, `context`, and `createdAt`. A `groupView` carries `kind`, exact `count`, an `anchor` (`actor` or `subject`), `actors` and optional `subjects` arrays of `{ ref }` members, `from` (oldest member `sortAt`), and `sortAt` (newest member `sortAt`, which is the group's position). The `feed` union is open; clients must tolerate unknown future variants.
 - `itemView.sortAt` is the UTC time the feed is ordered by and the value the cursor encodes. `itemView.createdAt` is the record's own `createdAt` returned exactly as written when it is a valid usable datetime; it is not the sort time and has no substitute.
-- Grouping is service configuration per feed. Kinds not listed in the selected feed's grouping rules stay `itemView` rows. Grouped kinds collapse only consecutive runs of raw selected rows that share `kind`, the UTC hour bucket of `sortAt`, and the configured anchor ref. Splitting runs by key preserves stream order and cursor semantics. Both registered feeds group today: `certified-network` groups `endorsement` by actor + hour; `following-activity` groups `project-follow` and `account-follow` by subject + hour.
+- The [public events](#public-events) feeds form daily groups in SQL. Workspace actions stay separate. The hourly rules below apply to `certified-network` (endorsements by actor) and `following-activity` (project and account follows by subject). Hourly grouping collapses only consecutive runs with the same kind, UTC hour and anchor ref.
 - `anchor: "actor"` means `actors` holds exactly the one shared actor ref and `subjects` holds the distinct varying item subject refs (omitted when no items have a subject). `anchor: "subject"` means `subjects` holds exactly the one shared subject ref and `actors` holds the distinct varying actor refs. A subject-anchored item with no usable subject stays an ungrouped `itemView`. When both arrays hold a single ref, `anchor` still names the configured shared anchor. Each array is deduplicated by ref kind plus DID/URI, ordered newest first, and capped at 10 refs by the service; `count` remains the exact number of collapsed items. The group's `from` is emitted even for one-item groups, where it equals `sortAt`.
 - A group counts as one row toward `limit`, and the service caps each group at 200 items (default; configurable in feed config). Reaching the cap closes the group immediately, and a later row with the same key starts a new group. Each request reads at most 2000 raw rows (default; configurable). At a page boundary the service keeps scanning until the last returned group is proven complete by a different key, the group-size cap, or end-of-stream. If the scan budget is reached while a trailing group is still open, that incomplete group is dropped and returned on the next page; a page never splits a group.
 - Records and actors are keyed by URI and DID and appear once each. Ordering follows the raw stream (`sortAt` descending, then URI descending), with each group positioned at its newest member's `sortAt`. The cursor is unpadded base64url JSON version 1 scoped to the selected `feedId` and sits on the last consumed underlying item of the last emitted row (for a group, its oldest member). Malformed, legacy-format, or other-feed cursors return `InvalidCursor`. No raw source record JSON is returned, and no target-record previews or recursive hydration are performed.

@@ -1,0 +1,39 @@
+{
+  "lexicon": 1,
+  "id": "org.hypercerts.view.certifiedProfile",
+  "defs": {
+    "profileParams": {
+      "type": "object",
+      "required": ["actorDid"],
+      "properties": {
+        "actorDid": { "type": "string", "format": "did", "maxLength": 256 },
+        "trustedRecorders": {
+          "type": "array",
+          "items": { "type": "string", "format": "did", "maxLength": 256 }
+        },
+        "includeEngagement": { "type": "boolean" },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "knownValues": [
+              "activity",
+              "project",
+              "update",
+              "endorsed",
+              "endorsed-by",
+              "badge",
+              "awarded",
+              "follower",
+              "following",
+              "project-follow",
+              "gift-given",
+              "gift-received",
+              "gift-recorded"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

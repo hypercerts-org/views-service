@@ -37,9 +37,13 @@ Service authentication is optional. Anonymous viewer-scoped requests must send a
 
 The shared `org.hypercerts.view.*` Lexicons are published by the Release workflow, with no beta namespace; see [docs/RELEASING.md](docs/RELEASING.md#publishing-orghypercertsview-lexicons).
 
-Registered feed ids: `certified-network` and `following-activity`. Unknown and retired ids return `UnsupportedFeed`.
+Registered feed ids: `certified-network`, `certified-profile`, `certified-timeline`, `certified-workspace` and `following-activity`. Unknown and retired ids return `UnsupportedFeed`.
 
-Both view POST procedures require a top-level `viewerDid` for anonymous requests. Service auth is optional; a verified token issuer is the viewer, and a supplied `viewerDid` must match it. Both registered view feeds currently require a viewer.
+`certified-profile` selects public events by account DID. `certified-timeline` selects events by activity or project AT-URI, including the project's constituent activities. Both support signed-out reading, typed display records, daily groups and optional viewer engagement. See [public events](docs/api.md#public-events).
+
+`certified-network` and `following-activity` require a top-level `viewerDid` for anonymous requests. Service auth is optional; a verified token issuer is the viewer, and a supplied `viewerDid` must match it.
+
+`certified-workspace` selects public actions for explicit author DIDs without a viewer. Use `org.hypercerts.view.certifiedWorkspace#workspaceParams` with `actors` (1 to 1001 distinct DIDs within 64 KiB) and optional `kinds`. Clients own workspace access and membership checks. See [the workspace contract](docs/api.md#certified-workspace).
 
 `params` carries a feed-owned `$type` and only that feed's fields: `org.hypercerts.view.certifiedNetwork#networkParams` (`kinds`, `trustedEvaluators`, `organizationQuality`, `includeEngagement`) or `org.hypercerts.view.followingActivity#followingParams` (`kinds`, `actorDid`). Kinds are deduplicated before the 16-kind cap, evaluators before the 64-DID cap, and `limit` is 1–50 (default 20; the input schema accepts 1–100 and the resolver rejects 51–100). `describeViews` is public, requires no authentication, and reads no feed data; each `viewInfo` reports `recordTypes` with the shared and feed-owned custom record views the feed can return.
 

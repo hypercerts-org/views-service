@@ -57,7 +57,8 @@ const buildGroupView = (entry: ViewFeedGroupEntry): $Typed<GroupView> => {
     $type: groupView.$type,
     kind: entry.kind,
     count: entry.count,
-    anchor: entry.anchor,
+    ...(entry.anchor === undefined ? {} : { anchor: entry.anchor }),
+    ...(entry.summary === undefined ? {} : { summary: entry.summary }),
     actors: groupMembers(entry.actors),
     ...(entry.subjects === undefined || entry.subjects.length === 0
       ? {}
@@ -118,6 +119,8 @@ const collectRecordUris = (
       addRef(row.subject)
       addRef(row.context)
     } else {
+      if (row.summary?.context !== undefined)
+        add(row.summary.context.uri, row.summary.context.cid)
       for (const member of row.actors) addRef(member.ref)
       for (const member of row.subjects ?? []) addRef(member.ref)
     }
@@ -164,7 +167,7 @@ export class ViewHydratedFeedService implements ViewFeedReader {
     const actorContexts =
       actorDids.length === 0
         ? new Map<string, ViewActorContext>()
-        : await this.actors.getByDids(actorDids)
+        : await this.actors.getByDids(actorDids, resolved.feed.recordVisibility)
     const recordBatch =
       recordRequests.uris.length === 0
         ? { records: new Map<string, ViewRecordContext>() }
@@ -198,7 +201,7 @@ export class ViewHydratedFeedService implements ViewFeedReader {
   }
 
   // A feed-owned hydrator replaces the generic record batch, not adds to it.
-  // Its failure degrades to generic records without custom views so one broken query cannot fail the page.
+  // On failure keep only projections that can use ordinary records alone.
   private async readRecords(
     resolved: ResolvedViewFeedRequest,
     uris: readonly string[],
@@ -208,6 +211,8 @@ export class ViewHydratedFeedService implements ViewFeedReader {
         readonly ViewCustomRecordViewDefinition[] | undefined
     }
   > {
+    const readGeneric = () =>
+      this.records.getByUris(uris, resolved.feed.recordVisibility)
     if (resolved.feed.hydrateRecords !== undefined) {
       try {
         const hydration = await resolved.feed.hydrateRecords(
@@ -227,11 +232,16 @@ export class ViewHydratedFeedService implements ViewFeedReader {
           { err: error, feedId: resolved.feed.id },
           'view feed custom record hydration failed; falling back to generic record read',
         )
-        return { records: await this.records.getByUris(uris) }
+        return {
+          records: await readGeneric(),
+          customRecordViews: resolved.feed.customRecordViews?.filter(
+            (view) => view.independentOfHydration === true,
+          ),
+        }
       }
     }
     return {
-      records: await this.records.getByUris(uris),
+      records: await readGeneric(),
       ...(resolved.feed.customRecordViews === undefined
         ? {}
         : { customRecordViews: resolved.feed.customRecordViews }),

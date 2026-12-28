@@ -1,6 +1,7 @@
 import type { QueryResultRow } from 'pg'
 
 import { parseJsonRecord } from './json-record.js'
+import { queryRecords, type RecordVisibility } from './record-visibility.js'
 
 const RECORD_QUERY = `
   SELECT uri, cid, collection, record
@@ -33,6 +34,7 @@ export interface ViewRecordQueryExecutor {
 export interface ViewRecordReader {
   getByUris(
     uris: readonly string[],
+    visibility?: RecordVisibility,
   ): Promise<ReadonlyMap<string, ViewRecordContext>>
 }
 
@@ -60,11 +62,17 @@ export class PostgresViewRecordReader implements ViewRecordReader {
 
   async getByUris(
     uris: readonly string[],
+    visibility?: RecordVisibility,
   ): Promise<ReadonlyMap<string, ViewRecordContext>> {
     const uniqueUris = [...new Set(uris)]
     if (uniqueUris.length === 0) return new Map()
 
-    const result = await this.database.query(RECORD_QUERY, [uniqueUris])
+    const result = await queryRecords(
+      this.database,
+      RECORD_QUERY,
+      [uniqueUris],
+      visibility,
+    )
     const requested = new Set(uniqueUris)
     const seenUris = new Set<string>()
     const contexts = new Map<string, ViewRecordContext>()

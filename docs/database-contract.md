@@ -41,7 +41,7 @@ The adapter expects HappyView's prefixed table names. Migration `20260318000000_
 
 ## Read-only access
 
-Use a dedicated role with `SELECT` only on the three runtime tables. `default_transaction_read_only=on` is defense in depth, not a replacement for grants.
+Use a dedicated role with `SELECT` only on the three HappyView tables and the optional validator columns below. `default_transaction_read_only=on` is defense in depth, not a replacement for grants.
 
 ```sql
 CREATE ROLE hypercerts_feed_reader LOGIN PASSWORD '<managed-secret>';
@@ -53,6 +53,22 @@ ALTER ROLE hypercerts_feed_reader SET default_transaction_read_only = on;
 ```
 
 Before configuring `DATABASE_URL`, verify using that login that it can connect, select all three tables, and reports a read-only session. Keep the database private to the service network.
+
+### Optional record validator
+
+When `hc_validation.invalid_records` exists, the reader also needs:
+
+```sql
+GRANT USAGE ON SCHEMA hc_validation TO hypercerts_feed_reader;
+GRANT SELECT (uri, cid, collection) ON TABLE hc_validation.invalid_records
+  TO hypercerts_feed_reader;
+```
+
+`certified-profile`, `certified-timeline` and `certified-workspace` treat a HappyView row as missing when its URI, CID and collection all match a validator entry. An older verdict leaves a newer version visible. This applies before grouping and paging, to secondary lookups, and to actor, record and engagement hydration, including fallback reads. A visible record may still name a missing target. `certified-network` and `following-activity` keep their existing queries.
+
+`src/views/record-visibility.ts` checks the PostgreSQL catalog once on first use per database pool. Only confirmed absence skips filtering. Lookup errors propagate and the next request retries discovery. If the table exists, missing privileges or a broken schema fail the filtered read. Restart replicas after installing or removing the validator table. Changes to validator rows take effect on subsequent reads without a restart.
+
+Keep `happyview_records` unqualified in participating queries: the service inserts a non-recursive `NOT MATERIALIZED` CTE of that name before the existing CTEs. PostgreSQL can inline it and use the original lookup predicates. Schema-qualified reads would bypass it.
 
 ## Source records and identity
 
@@ -98,6 +114,16 @@ The view feeds under `views/<feed>/query.sql` own their selection and fixed bind
 9. Select `limit + 1` rows.
 
 Every caller-controlled SQL value is bound. TEXT-backed JSON is decoded only in per-consumer guarded projections; no whole-table JSON conversion is materialized. Selection returns only the fields needed for flat row mapping and cursor positions, never raw source JSON. Invalid source records do not abort the page and are not selected. Hydration is a separate later read, so dropping or falling back display views never changes selection or cursor advancement.
+
+### `certified-profile` and `certified-timeline` selection
+
+Each feed owns its scope query. Both append `src/views/event-page.sql`, binding the profile DID or subject URI, trusted recorder DIDs, kinds, cursor timestamp, cursor URI and limit plus one. Profile selection checks inbound DID fields after a text prefilter that retains escaped JSON. Timeline selection expands current project members, looks up candidates with `happyview_record_refs`, checks the actual subject or funding `for` field and deduplicates by source URI.
+
+Eligibility checks the current badge definition, allowed issuers and latest valid recipient response, payment amount and currency, and event time. The timestamp preference is attachment capture or receipt occurrence, then creation, then indexing. The upper bound is statement time plus five minutes. Daily groups rank all eligible members before the cursor comparison. Only selected groups contribute to display refs and monetary totals. As with other feeds, a page reflects current records; edits between requests can move a group.
+
+### `certified-workspace` selection
+
+`views/certified-workspace/query.sql` binds explicit author DIDs, kinds, cursor timestamp, cursor URI and limit plus one. It selects current authored records, including activities, projects, lists, attachments, likes, reposts, awards, evaluations, measurements and direct follows. Award definitions determine eligible issuers and classification. An issued award describes the author's action only. Attachment parent lookup is limited to the selected page. No private membership data is queried.
 
 ### `following-activity` selection
 

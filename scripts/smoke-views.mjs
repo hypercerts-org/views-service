@@ -417,6 +417,7 @@ const seedDatabase = async (pool, seededUris) => {
       via: { uri: collection, cid },
     },
   )
+  await seedRef(pool, update, activity, 'org.hypercerts.context.attachment')
   await seedRef(pool, like1, update, 'app.certified.feed.like')
   await seedRef(pool, like1, collection, 'app.certified.feed.like')
   const like2 = await seedRecord(
@@ -713,11 +714,11 @@ const assertDescribeViews = async (baseUrl, describeSchema) => {
   assert(
     Array.isArray(describe.body.views) &&
       describe.body.views.map((view) => view.id).join(',') ===
-        'certified-network,following-activity',
-    'describeViews must list certified-network then following-activity',
+        'certified-network,certified-profile,certified-timeline,certified-workspace,following-activity',
+    'describeViews must list the registered views in folder order',
   )
   const certifiedInfo = describe.body.views[0]
-  const followingInfo = describe.body.views[1]
+  const followingInfo = describe.body.views[4]
   assert(
     certifiedInfo.paramsType === certifiedParamsType,
     'certified-network paramsType must match',
@@ -1090,6 +1091,81 @@ const assertFollowingActivityFeed = async (
   )
   assert(following.status === 200, 'following-activity getFeed must return 200')
   validateBody(feedSchema, 'getFeed following-activity', following.body)
+  const workspace = await callHttp(
+    baseUrl,
+    'getFeed certified-workspace',
+    'POST',
+    '/xrpc/org.hypercerts.view.getFeed',
+    {
+      feedId: 'certified-workspace',
+      params: {
+        $type: 'org.hypercerts.view.certifiedWorkspace#workspaceParams',
+        actors: [seeded.update.split('/')[2]],
+        kinds: ['update'],
+      },
+    },
+  )
+  assert(
+    workspace.status === 200,
+    'workspace public actions should not require a viewer',
+  )
+  validateBody(feedSchema, 'getFeed certified-workspace', workspace.body)
+  assert(
+    workspace.body.records.some(
+      (record) =>
+        record.uri === seeded.update &&
+        record.$type ===
+          'org.hypercerts.view.certifiedWorkspace#actionRecordView',
+    ),
+    'workspace must hydrate the seeded update',
+  )
+  assertNoRawRecordLeak([workspace.body])
+  for (const [feedId, params] of [
+    [
+      'certified-profile',
+      {
+        $type: 'org.hypercerts.view.certifiedProfile#profileParams',
+        actorDid: author,
+      },
+    ],
+    [
+      'certified-timeline',
+      {
+        $type: 'org.hypercerts.view.certifiedTimeline#timelineParams',
+        subject: seeded.collection,
+      },
+    ],
+  ]) {
+    const page = await callHttp(
+      baseUrl,
+      feedId,
+      'POST',
+      '/xrpc/org.hypercerts.view.getFeed',
+      {
+        feedId,
+        viewerDid: viewer,
+        params: { ...params, kinds: ['update'], includeEngagement: true },
+      },
+    )
+    assert(page.status === 200, `${feedId} must return 200`)
+    validateBody(feedSchema, feedId, page.body)
+    assert(
+      page.body.records.some(
+        (r) =>
+          r.uri === seeded.update &&
+          r.title === 'Smoke update' &&
+          r.content?.length === 1,
+      ),
+      `${feedId} must include the complete update`,
+    )
+    assert(
+      page.body.engagement?.some(
+        (r) => r.uri === seeded.update && r.viewerDid === viewer,
+      ),
+      `${feedId} must include viewer engagement`,
+    )
+    assertNoRawRecordLeak([page.body])
+  }
   assert(
     following.body.feed.length === 1 &&
       following.body.feed[0].kind === 'update',
