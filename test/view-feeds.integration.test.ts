@@ -342,6 +342,15 @@ describe('certified-network view query against Postgres', () => {
       ),
     ).toEqual(['update', 'endorsement'])
 
+    // Narrowing event sources must preserve pairing even when only one side
+    // is requested, and both collection kinds share a single source.
+    for (const entry of page.rows) {
+      const kind = entry.type === 'item' ? entry.row.kind : entry.kind
+      expect(
+        await collectEntries(certifiedFeed, viewer, { kinds: [kind] }),
+      ).toEqual([entry])
+    }
+
     expect(await collectEntries(certifiedFeed, viewer, { limit: 2 })).toEqual(
       page.rows,
     )
@@ -387,6 +396,13 @@ describe('certified-network view query against Postgres', () => {
     expect(page.rows).toHaveLength(1)
     const items = itemEntries(page.rows)
     expect(items.map((entry) => entry.row.uri)).toEqual([endorsedActivity])
+    // Awards still extend scope when the caller excludes endorsement events.
+    expect(
+      await loadPage(certifiedFeed, viewer, {
+        trustedEvaluators: [evaluator],
+        kinds: ['cert'],
+      }),
+    ).toEqual(page)
   })
 
   it('pairs a collection with an activity referenced by a stale CID', async () => {

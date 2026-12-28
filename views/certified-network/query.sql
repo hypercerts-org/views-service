@@ -321,13 +321,19 @@ project_pairs AS (
       ELSE '[]'::jsonb
     END
   ) WITH ORDINALITY AS item(value, ordinality)
-  JOIN happyview_records AS activity
+  -- Keep this a primary-key lookup per item. LIMIT prevents the planner from
+  -- flattening the join and decoding unrelated activities before matching URIs.
+  JOIN LATERAL (
+    SELECT lookup.uri, lookup.cid, lookup.did, lookup.collection, lookup.record, lookup.indexed_at
+    FROM happyview_records AS lookup
+    WHERE lookup.uri = item.value->timestamp_pattern.item_identifier_key->>'uri'
+    LIMIT 1
+  ) AS activity
     -- A valid strong reference still requires a present, non-empty CID string.
     -- HappyView stores only the current activity at this URI, so match by URI
     -- and never compare that CID with activity.cid; later activity edits keep
     -- the pairing, and activity.cid below remains the current CID for output.
-    ON activity.uri = item.value->timestamp_pattern.item_identifier_key->>'uri'
-   AND jsonb_typeof(item.value->timestamp_pattern.item_identifier_key->timestamp_pattern.cid_key) = timestamp_pattern.string_type
+    ON jsonb_typeof(item.value->timestamp_pattern.item_identifier_key->timestamp_pattern.cid_key) = timestamp_pattern.string_type
    AND char_length(item.value->timestamp_pattern.item_identifier_key->>timestamp_pattern.cid_key) <= 512
    AND item.value->timestamp_pattern.item_identifier_key->>timestamp_pattern.cid_key <> ''
    AND activity.collection = timestamp_pattern.activity_nsid
@@ -371,7 +377,9 @@ project_pairs AS (
       activity_indexed_at.value
     ) AS effective_at
   ) AS activity_time
-  WHERE collection_json.value IS NOT NULL
+  WHERE (timestamp_pattern.collection_nsid = ANY($11::text[])
+      OR timestamp_pattern.activity_nsid = ANY($11::text[]))
+    AND collection_json.value IS NOT NULL
     AND activity_json.value IS NOT NULL
     AND collection_time.effective_at IS NOT NULL
     AND activity_time.effective_at IS NOT NULL
@@ -398,26 +406,47 @@ paired_activities AS (
 -- Select supported records, suppress paired activity duplicates, admit only
 -- update attachments, and enforce the shared endorsement policy.
 -- =============================================================================
-eligible_records AS (
+-- Validate visible awards once, independently of trusted evaluator expansion.
+visible_endorsements AS MATERIALIZED (
+  SELECT award.uri, award.endorsement_subject_did
+  FROM resolved_scope AS scoped
+  JOIN valid_endorsement_awards AS award ON award.did = scoped.did
+  CROSS JOIN timestamp_patterns AS timestamp_pattern
+  WHERE timestamp_pattern.award_nsid = ANY($11::text[])
+),
+-- Keep guarded TEXT decoding and effective time calculation out of the
+-- repeated expressions in classification, cursor filtering and sorting.
+scoped_sources AS MATERIALIZED (
+  SELECT
+    source.uri,
+    source.cid,
+    source.collection,
+    source.did,
+    source.indexed_at,
+    CASE
+      WHEN pg_input_is_valid(source.record, timestamp_pattern.jsonb_type)
+        THEN source.record::jsonb
+    END AS record_json
+  FROM resolved_scope AS scoped
+  JOIN happyview_records AS source
+    ON source.did = scoped.did
+   AND source.collection = ANY($11::text[])
+  CROSS JOIN timestamp_patterns AS timestamp_pattern
+),
+eligible_records AS MATERIALIZED (
   SELECT
     source.uri,
     source.cid,
     source.collection,
     source.did,
     source_time.effective_at,
-    source_json.value AS record_json
-  FROM resolved_scope AS scoped
-  JOIN happyview_records AS source
-    ON source.did = scoped.did
-   AND source.collection = ANY($11::text[])
+    source.record_json,
+    award.endorsement_subject_did
+  FROM scoped_sources AS source
   CROSS JOIN timestamp_patterns AS timestamp_pattern
-  CROSS JOIN LATERAL (
-    SELECT CASE
-      WHEN pg_input_is_valid(source.record, timestamp_pattern.jsonb_type)
-        THEN source.record::jsonb
-      ELSE NULL::jsonb
-    END AS value
-  ) AS source_json
+  LEFT JOIN visible_endorsements AS award
+    ON source.collection = timestamp_pattern.award_nsid
+   AND award.uri = source.uri
   CROSS JOIN LATERAL (
     SELECT CASE
       WHEN (
@@ -437,14 +466,14 @@ eligible_records AS (
   CROSS JOIN LATERAL (
     SELECT COALESCE(
       CASE
-        WHEN jsonb_typeof(source_json.value->timestamp_pattern.created_at_key) = timestamp_pattern.string_type
-          AND source_json.value->>timestamp_pattern.created_at_key ~ timestamp_pattern.rfc3339_timestamp_pattern
-          AND source_json.value->>timestamp_pattern.created_at_key !~ timestamp_pattern.rfc3339_unknown_offset_suffix_pattern
+        WHEN jsonb_typeof(source.record_json->timestamp_pattern.created_at_key) = timestamp_pattern.string_type
+          AND source.record_json->>timestamp_pattern.created_at_key ~ timestamp_pattern.rfc3339_timestamp_pattern
+          AND source.record_json->>timestamp_pattern.created_at_key !~ timestamp_pattern.rfc3339_unknown_offset_suffix_pattern
           AND pg_input_is_valid(
-            source_json.value->>timestamp_pattern.created_at_key,
+            source.record_json->>timestamp_pattern.created_at_key,
             timestamp_pattern.timestamp_type
           )
-          THEN (source_json.value->>timestamp_pattern.created_at_key)::timestamptz
+          THEN (source.record_json->>timestamp_pattern.created_at_key)::timestamptz
         ELSE NULL::timestamptz
       END,
       source_indexed_at.value
@@ -459,15 +488,11 @@ eligible_records AS (
     )
     AND (
       source.collection <> timestamp_pattern.attachment_nsid
-      OR source_json.value->>'contentType' = 'update'
+      OR source.record_json->>'contentType' = 'update'
     )
     AND (
       source.collection <> timestamp_pattern.award_nsid
-      OR EXISTS (
-        SELECT 1
-        FROM valid_endorsement_awards AS award
-        WHERE award.uri = source.uri
-      )
+      OR award.uri IS NOT NULL
     )
 ),
 -- =============================================================================
@@ -506,10 +531,7 @@ classified_events AS (
         )
       THEN source.record_json->>timestamp_pattern.created_at_key
     END AS created_at,
-    CASE
-      WHEN source.collection = timestamp_pattern.award_nsid
-      THEN award.endorsement_subject_did
-    END AS subject_did,
+    source.endorsement_subject_did AS subject_did,
     CASE
       WHEN source.collection = timestamp_pattern.evaluation_nsid
         AND jsonb_typeof(source.record_json->timestamp_pattern.subject_key) = timestamp_pattern.object_type
@@ -556,9 +578,6 @@ classified_events AS (
     END AS context_cid
   FROM eligible_records AS source
   CROSS JOIN timestamp_patterns AS timestamp_pattern
-  LEFT JOIN valid_endorsement_awards AS award
-    ON source.collection = timestamp_pattern.award_nsid
-   AND award.uri = source.uri
   LEFT JOIN project_pair_subjects AS pair
     ON source.collection = timestamp_pattern.collection_nsid
    AND pair.collection_uri = source.uri

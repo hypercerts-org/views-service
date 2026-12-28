@@ -53,6 +53,19 @@ export const CERTIFIED_NETWORK_KINDS = [
 
 export type CertifiedNetworkKind = (typeof CERTIFIED_NETWORK_KINDS)[number]
 
+// Restrict event sources only. Pairing and evaluator scope read their own inputs.
+const SOURCE_KINDS: Record<
+  (typeof FEED_COLLECTIONS)[number],
+  readonly CertifiedNetworkKind[]
+> = {
+  'org.hypercerts.claim.activity': ['cert'],
+  'org.hypercerts.collection': ['collection', 'project-with-cert'],
+  'org.hypercerts.context.evaluation': ['evaluation'],
+  'org.hypercerts.context.measurement': ['measurement'],
+  'org.hypercerts.context.attachment': ['update'],
+  'app.certified.badge.award': ['endorsement'],
+}
+
 /** Feed-owned normalized params for certified-network. */
 export interface CertifiedNetworkViewParams extends NormalizedViewParams {
   readonly trustedEvaluators: readonly string[]
@@ -221,7 +234,7 @@ export const createCertifiedNetworkFeed = (
       parseParams: parseCertifiedNetworkParams,
       sql: CERTIFIED_NETWORK_QUERY,
       bind: ({ request, cursor, fetchLimit }) => {
-        const policy = request.params.organizationQuality
+        const { kinds, organizationQuality: policy } = request.params
         return [
           request.viewerDid ?? null,
           request.params.trustedEvaluators,
@@ -229,11 +242,15 @@ export const createCertifiedNetworkFeed = (
           policy?.allowed ?? [],
           policy?.includeUnrated ?? false,
           trustedQualityLabelerDids,
-          request.params.kinds,
+          kinds,
           cursor?.value ?? null,
           cursor?.uri ?? null,
           fetchLimit,
-          FEED_COLLECTIONS,
+          kinds.length === 0
+            ? FEED_COLLECTIONS
+            : FEED_COLLECTIONS.filter((collection) =>
+                SOURCE_KINDS[collection].some((kind) => kinds.includes(kind)),
+              ),
         ]
       },
       mapRow: mapCertifiedNetworkViewRow,
